@@ -107,15 +107,27 @@ Backendは登録したPDF/PPTXをページ画像とテキストに変換し、�
 
 `folders` では各階層を候補として返す。`items` の例は `[{"kind":"google_drive","value":"folder-id","label":"論文読み会 / 2025"},{"kind":"upload","value":"論文読み会/2025","label":"論文読み会 / 2025"}]` とする。Drive由来の選択値は `filters.folderId`、手入力の元フォルダは `filters.folderPath` に使う。同名や `/` を含むDriveフォルダ名はIDで区別する。他の `field` の `items` は文字列または年の数値の配列とする。
 
+この `folders` 候補は取り込み済み資料の元フォルダを選ぶためのもので、Drive上の未取り込みフォルダを閲覧するAPIとは分ける。手動アップロードの登録画面でも、既存の元フォルダ名を入力候補として再利用できる。選んだ名前を付けても登録経路は `upload` のままとし、Driveから取得した出典情報として扱わない。
+
 `POST /api/documents` の登録フォームには任意の `category` と `presentationYear` を追加する。登録後の訂正には `PATCH /api/documents/{documentId}/metadata`（`title`, `authors`, `category`, `presentationYear` の一部）と `PATCH /api/pages/{pageId}/metadata`（`slideRole`）を設ける。省略した項目は変更せず、`category`・`presentationYear`・`slideRole` の `null` は未設定に戻し、`authors: []` は著者を空にする。資料メタデータの正本は `Document` とし、ページ応答と検索は常に現在の資料情報を参照する。保存済みページ内の資料スナップショットに依存しない。更新は既存のメタデータロック内で読み取り・変更・保存を行い、別項目への同時更新が失われないようにする。出典のDriveファイルIDやフォルダIDはこの更新APIで変更しない。
 
 検索画面では現在の元フォルダ・著者・タグに資料区分・発表年・ページの役割を加える。資料単位表示でも同じページ検索結果を資料IDでまとめるため、`slideRole` は「その役割のページを含む資料」という意味になる。候補はFacet APIから取得し、ページ一覧を全件取得して候補を作る方式を置き換える。
 
 ## Drive PDF取り込みのAPI案（Issue #6・未実装）
 
-`POST /api/documents/import/google-drive` はDriveのPDFファイルIDを受け取り、PDF本体をライブラリ側へ保存して既存の取込処理に渡す。資料にはDriveファイルID、更新時刻、取得できたフォルダのID・名前を保存し、`folderPath[]` は表示用に生成する。取り込み対象が共有ライブラリの利用者全員に閲覧可能な資料か、取り込み前に確認する。PDF以外やダウンロード不可のファイルは受け付けず、既存の50 MiB上限をダウンロード中にも適用して、失敗時は途中ファイルを削除する。
+最初の実用単位は、選択したDriveフォルダ配下のPDFを一度取り込む操作とする。子フォルダも対象にでき、取り込み済みの資料は飛ばす。自動同期・更新されたPDFの再取り込みは別途設計する。手動のPDF/PPTX登録APIは、Driveにない資料のために残す。
 
-DriveファイルIDの確認と資料登録は同じメタデータロック内で行い、同時リクエストでも資料IDを重複発行しない。同じファイルIDで既存資料が `pending` / `ready` ならそのIDと状態を返し、`failed` なら同じIDで取り込みを再試行できるようにする。自動同期・更新されたPDFの再取り込みは別途設計する。
+| メソッド・パス案 | 入力・応答 |
+| --- | --- |
+| `GET /api/drive/folders?parentId=...` | 取り込みを許可した範囲の子フォルダをID・名前・表示用階層とともに返す。画面の階層選択に使う |
+| `POST /api/imports/google-drive` | `{ "folderId": "...", "includeSubfolders": true }` を受け、`202` と取込ジョブID・状態を返す |
+| `GET /api/imports/{importId}` | ジョブの状態、対象・完了・スキップ・失敗件数と、失敗したファイルの概要を返す |
+
+フォルダIDは表示名ではなく識別子として扱い、対象は許可されたフォルダ階層に限定する。ジョブ開始前に選択したフォルダと共有条件を確認する。対象が多くてもHTTPリクエスト中に全件処理せず、ジョブとして進捗と部分失敗を確認できるようにする。ジョブごとの対象件数・同時処理数・保存容量には上限を設ける。
+
+各PDFの本体はライブラリ側へ保存して既存の取込処理に渡す。資料にはDriveファイルID、更新時刻、取得できたフォルダのID・名前を保存し、`folderPath[]` は表示用に生成する。PDF以外やダウンロード不可のファイルはスキップまたは失敗として報告し、既存の50 MiB上限を各ファイルのダウンロード中にも適用して、失敗時は途中ファイルを削除する。
+
+DriveファイルIDの確認と資料登録は同じメタデータロック内で行い、同時ジョブでも資料IDを重複発行しない。同じファイルIDで既存資料が `pending` / `ready` ならスキップし、`failed` なら同じIDで取り込みを再試行できるようにする。ジョブの再実行でも取り込み済みPDFを重複登録しない。
 
 DriveのPDFを登録した場合、`GET /api/documents/{documentId}/source` は取り込んだPDFを返す。Driveの所有者を著者、Driveの更新日時を発表年、フォルダ名を区分や役割として確定しない。フォルダの一部を取得できないときは分かる範囲だけ保持する。Driveからの取得方法とフォルダの扱いは[Google Driveのファイル属性](https://developers.google.com/workspace/drive/api/reference/rest/v3/files)と[ファイルのダウンロード](https://developers.google.com/workspace/drive/api/guides/manage-downloads)を参照する。
 
