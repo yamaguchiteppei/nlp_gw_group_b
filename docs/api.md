@@ -84,11 +84,13 @@ APIでいうページは、PDF/PPTXの1ページを表すスライド資産で�
 
 Backendは登録したPDF/PPTXをページ画像とテキストに変換し、ページ一覧・検索・詳細・資料内ページ一覧・プレビューから参照できる。画像からの文字認識は行わないため、文字を含まないページの見出しと概要は空文字列になる。
 
+全文検索を追加する際は、ページの抽出全文 `extractedText` を内部に保存して検索対象にする。現在の `heading`・`summary` と異なり、先頭数百文字だけに切り詰めない。`PageSummary` や一覧APIに全文を常時含めず、検索結果は既存のページ単位で返す。属性条件だけの検索は単純な比較でよく、索引やBM25による順位付けは件数と検索例を見て導入する。
+
 ## 検索メタデータのAPI拡張案（Issue #39・未実装）
 
-`PageSummary` と `Page` に `slideRole: string | null`、各応答の `document` に `category: string | null` と `presentationYear: number | null` を追加する。`Page` の `document` には `origin: { "kind": "upload" | "google_drive" }` を追加する。既存資料の区分・発表年・役割は `null`、登録経路は `upload` とし、保存済みJSONに新項目がなくても読み込める既定値を設ける。DriveファイルIDなどの内部情報は通常のページ応答に含めない。
+`PageSummary` と `Page` に `slideRole: string | null`、各応答の `document` に `category: string | null` と `presentationYear: number | null` を追加する。`Page` の `document` には `origin: { "kind": "upload" | "server_import" }` を追加する。既存資料の区分・発表年・役割は `null`、登録経路は `upload` とし、保存済みJSONに新項目がなくても読み込める既定値を設ける。取込元の内部パスや内容ハッシュは通常のページ応答に含めない。
 
-`POST /api/pages/search` の `filters` に `category`、`presentationYear`、`slideRole`、`folderId` を追加する。前の3項目は指定値に完全一致させる。`folderId` はDrive由来の資料が保持するフォルダIDの階層に含まれるかで判定し、既存の `folderPath` は名前による絞り込みとして残す。条件は任意で、指定した条件をANDで組み合わせる。未設定値を絞り込む条件は初期対応に含めない。例：
+`POST /api/pages/search` の `filters` に `category`、`presentationYear`、`slideRole` を追加し、指定値に完全一致させる。既存の `folderPath` は取込元からの相対階層または手入力された階層の前方一致として残す。条件は任意で、指定した条件をANDで組み合わせる。未設定値を絞り込む条件は初期対応に含めない。例：
 
 ```json
 {
@@ -105,31 +107,31 @@ Backendは登録したPDF/PPTXをページ画像とテキストに変換し、�
 
 多数のDrive資料を取り込んだ後もフィルタ候補を得るため、`GET /api/search/facets?field=...&q=...&limit=50&offset=0` を追加する。`field` は `authors`, `tags`, `folders`, `categories`, `presentationYears`, `slideRoles` のいずれか。応答は選択した項目の `items`, `total`, `limit`, `offset` を持ち、候補名の部分一致検索とページ分割に対応する。`limit`・`offset` は既存の一覧APIと同じ範囲とし、`q` の省略時は全候補を対象にする。`null` は候補から除く。候補は検索結果の現在ページには依存させない。
 
-`folders` では各階層を候補として返す。`items` の例は `[{"kind":"google_drive","value":"folder-id","label":"論文読み会 / 2025"},{"kind":"upload","value":"論文読み会/2025","label":"論文読み会 / 2025"}]` とする。Drive由来の選択値は `filters.folderId`、手入力の元フォルダは `filters.folderPath` に使う。同名や `/` を含むDriveフォルダ名はIDで区別する。他の `field` の `items` は文字列または年の数値の配列とする。
+`folders` では取り込み済み資料の各階層を候補として返す。`items` の例は `[{"value":"論文読み会/2025","label":"論文読み会 / 2025"}]` とし、選択値は `filters.folderPath` に使う。同名の末端フォルダは親階層を含むパスで区別する。他の `field` の `items` は文字列または年の数値の配列とする。
 
-この `folders` 候補は取り込み済み資料の元フォルダを選ぶためのもので、Drive上の未取り込みフォルダを閲覧するAPIとは分ける。手動アップロードの登録画面でも、既存の元フォルダ名を入力候補として再利用できる。選んだ名前を付けても登録経路は `upload` のままとし、Driveから取得した出典情報として扱わない。
+この `folders` 候補は取り込み済み資料の元フォルダを選ぶためのもので、サーバーに事前配置した未取込フォルダを閲覧するAPIとは分ける。手動アップロードの登録画面でも、既存の元フォルダ名を入力候補として再利用できる。選んだ名前を付けても登録経路は `upload` のままとする。
 
-`POST /api/documents` の登録フォームには任意の `category` と `presentationYear` を追加する。登録後の訂正には `PATCH /api/documents/{documentId}/metadata`（`title`, `authors`, `category`, `presentationYear` の一部）と `PATCH /api/pages/{pageId}/metadata`（`slideRole`）を設ける。省略した項目は変更せず、`category`・`presentationYear`・`slideRole` の `null` は未設定に戻し、`authors: []` は著者を空にする。資料メタデータの正本は `Document` とし、ページ応答と検索は常に現在の資料情報を参照する。保存済みページ内の資料スナップショットに依存しない。更新は既存のメタデータロック内で読み取り・変更・保存を行い、別項目への同時更新が失われないようにする。出典のDriveファイルIDやフォルダIDはこの更新APIで変更しない。
+`POST /api/documents` の登録フォームには任意の `category` と `presentationYear` を追加する。登録後の訂正には `PATCH /api/documents/{documentId}/metadata`（`title`, `authors`, `category`, `presentationYear` の一部）と `PATCH /api/pages/{pageId}/metadata`（`slideRole`）を設ける。省略した項目は変更せず、`category`・`presentationYear`・`slideRole` の `null` は未設定に戻し、`authors: []` は著者を空にする。資料メタデータの正本は `Document` とし、ページ応答と検索は常に現在の資料情報を参照する。保存済みページ内の資料スナップショットに依存しない。更新は既存のメタデータロック内で読み取り・変更・保存を行い、別項目への同時更新が失われないようにする。取込元の内部パスや内容ハッシュはこの更新APIで変更しない。
 
 検索画面では現在の元フォルダ・著者・タグに資料区分・発表年・ページの役割を加える。資料単位表示でも同じページ検索結果を資料IDでまとめるため、`slideRole` は「その役割のページを含む資料」という意味になる。候補はFacet APIから取得し、ページ一覧を全件取得して候補を作る方式を置き換える。
 
-## Drive PDF取り込みのAPI案（Issue #6・未実装）
+現在の `GET /api/pages` と `POST /api/pages/search` は `limit`・`offset` と `total` を返す。Frontendが全結果を繰り返し取得しているのは、資料単位の集計もFrontendで行うためである。大量の資料を扱う段階では検索結果を必要なページだけ取得し、資料単位の検索・件数はBackendから取得する。無制限の一括取得APIは追加しない。
 
-最初の実用単位は、選択したDriveフォルダ配下のPDFを一度取り込む操作とする。子フォルダも対象にでき、取り込み済みの資料は飛ばす。自動同期・更新されたPDFの再取り込みは別途設計する。手動のPDF/PPTX登録APIは、Driveにない資料のために残す。
+## サーバーに事前配置したPDFの取り込みAPI案（Issue #6・未実装）
+
+Google Driveから取得済みのPDFを `data/imports/` 配下に元のフォルダ階層で配置する。最初の実用単位は、選択したフォルダ配下のPDFを一度取り込むジョブとする。子フォルダも対象にでき、取り込み済みで内容が同じ資料は飛ばす。配置ファイルの更新反映は別途設計する。手動のPDF/PPTX登録APIは残す。
 
 | メソッド・パス案 | 入力・応答 |
 | --- | --- |
-| `GET /api/drive/folders?parentId=...` | 取り込みを許可した範囲の子フォルダをID・名前・表示用階層とともに返す。画面の階層選択に使う |
-| `POST /api/imports/google-drive` | `{ "folderId": "...", "includeSubfolders": true }` を受け、`202` と取込ジョブID・状態を返す |
+| `GET /api/imports/folders` | 取込元の許可された領域にあるフォルダを、相対階層として返す。絶対パスは返さない |
+| `POST /api/imports/folders` | `{ "folderPath": ["論文読み会", "2025"], "includeSubfolders": true }` を受け、`202` と取込ジョブID・状態を返す |
 | `GET /api/imports/{importId}` | ジョブの状態、対象・完了・スキップ・失敗件数と、失敗したファイルの概要を返す |
 
-フォルダIDは表示名ではなく識別子として扱い、対象は許可されたフォルダ階層に限定する。ジョブ開始前に選択したフォルダと共有条件を確認する。対象が多くてもHTTPリクエスト中に全件処理せず、ジョブとして進捗と部分失敗を確認できるようにする。ジョブごとの対象件数・同時処理数・保存容量には上限を設ける。
+Backendは受け取った階層を許可された取込元の内部でのみ解決し、絶対パスの指定、`..`、シンボリックリンクによる領域外への逸脱を拒否する。ジョブ開始前に選択したフォルダと共有条件を確認する。対象が多くてもHTTPリクエスト中に全件処理せず、ジョブとして進捗と部分失敗を確認できるようにする。ジョブごとの対象件数・同時処理数・保存容量には上限を設ける。
 
-各PDFの本体はライブラリ側へ保存して既存の取込処理に渡す。資料にはDriveファイルID、更新時刻、取得できたフォルダのID・名前を保存し、`folderPath[]` は表示用に生成する。PDF以外やダウンロード不可のファイルはスキップまたは失敗として報告し、既存の50 MiB上限を各ファイルのダウンロード中にも適用して、失敗時は途中ファイルを削除する。
+各PDFを管理用保存領域へコピーし、既存の取込処理でページ画像と抽出全文を作る。資料には `origin.kind = server_import`、取込元からの相対ファイルパス、内容ハッシュを内部情報として保持する。同じ相対パス・内容ハッシュの資料が登録済みならスキップし、ジョブの再実行でも重複登録しない。PDF以外のファイルは対象から除き、各PDFの50 MiB上限をコピー時にも適用する。失敗時は途中ファイルを削除してジョブに記録する。
 
-DriveファイルIDの確認と資料登録は同じメタデータロック内で行い、同時ジョブでも資料IDを重複発行しない。同じファイルIDで既存資料が `pending` / `ready` ならスキップし、`failed` なら同じIDで取り込みを再試行できるようにする。ジョブの再実行でも取り込み済みPDFを重複登録しない。
-
-DriveのPDFを登録した場合、`GET /api/documents/{documentId}/source` は取り込んだPDFを返す。Driveの所有者を著者、Driveの更新日時を発表年、フォルダ名を区分や役割として確定しない。フォルダの一部を取得できないときは分かる範囲だけ保持する。Driveからの取得方法とフォルダの扱いは[Google Driveのファイル属性](https://developers.google.com/workspace/drive/api/reference/rest/v3/files)と[ファイルのダウンロード](https://developers.google.com/workspace/drive/api/guides/manage-downloads)を参照する。
+`GET /api/documents/{documentId}/source` は取り込んだPDFを返す。配置済みPDFからDriveのファイルID、所有者、更新日時、閲覧権限を確定できないため、著者・発表年・資料区分をそれらから自動確定しない。フォルダ名も区分やページ役割として確定しない。将来Drive側の識別子を利用する際は、取得時のマニフェストまたはDrive APIから確実に得られる情報を別途設計する。
 
 ## 資料登録（フェーズ1）
 
@@ -172,4 +174,4 @@ DriveのPDFを登録した場合、`GET /api/documents/{documentId}/source` は�
 
 元ファイルの参照先はページではなく資料に紐づける。`GET /api/documents/{documentId}/source` は登録時のPDFまたはPPTX全体を元のファイル名で返す。元PPTXが登録されていない資料について、PPTXを返すことは保証しない。ページ1枚を独立したPPTXとして抽出する機能は対象に含めない。
 
-削除、Drive連携の認証・エラー形式、意味検索、解析情報のAPIは、各機能を実装する前に詳細化する。検索結果や詳細応答にEmbeddingの生ベクトルやPPTXの内部XMLは含めない。
+削除、配置済みPDFの取込エラー形式、将来のDrive API連携、意味検索、解析情報のAPIは、各機能を実装する前に詳細化する。検索結果や詳細応答にEmbeddingの生ベクトルやPPTXの内部XMLは含めない。
