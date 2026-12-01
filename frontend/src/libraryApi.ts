@@ -20,6 +20,7 @@ export type PageSummary = {
   heading: string
   summary: string
   slideRole?: string | null
+  slideRoleCandidate?: string | null
   tags: string[]
   previewUrl: string | null
   document: DocumentSummary

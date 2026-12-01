@@ -50,18 +50,24 @@ function displayHeading(page: PageSummary) {
 }
 
 const roleLabels: Record<string, string> = {
-  title: '表紙', background: '背景', related_work: '関連研究', objective: '目的',
+  title: '表紙', overview: '概要', background: '背景', related_work: '関連研究', objective: '目的',
   method: '提案手法', experiment: '実験', result: '結果', conclusion: 'まとめ',
 }
 
 function pageBadges(page: PageSummary) {
-  const role = page.slideRole && page.slideRole !== 'other'
-    ? roleLabels[page.slideRole] ?? page.slideRole
+  const roleCode = page.slideRole ?? page.slideRoleCandidate
+  const role = roleCode && roleCode !== 'other'
+    ? roleLabels[roleCode] ?? roleCode
     : null
+  const inferred = !page.slideRole && !!page.slideRoleCandidate
   return [
-    ...(role ? [{ key: `role-${page.slideRole}`, label: role, kind: 'role' }] : []),
+    ...(role ? [{
+      key: `role-${roleCode}`, label: role,
+      kind: inferred ? 'role-candidate' : 'role',
+      title: inferred ? '見出しから推定した役割' : undefined,
+    }] : []),
     ...page.tags.filter((tag) => tag !== role).map((tag) => ({
-      key: `tag-${tag}`, label: tag, kind: 'tag',
+      key: `tag-${tag}`, label: tag, kind: 'tag', title: undefined,
     })),
   ]
 }
@@ -122,7 +128,7 @@ function ResultCard({
       <div className="card-heading">{title}</div>
       {page && <div className="card-deck" title={preview.document.title}>{preview.document.title}</div>}
       <div className="card-meta">{authors}{authors && page ? ' · ' : ''}{page ? `p.${page.pageNumber}` : `一致 ${deck!.pages.length}ページ`}</div>
-      {badges.length > 0 && <div className="card-tags">{badges.map((badge) => <span className={`card-tag card-tag--${badge.kind}`} key={badge.key}>{badge.label}</span>)}</div>}
+      {badges.length > 0 && <div className="card-tags">{badges.map((badge) => <span className={`card-tag card-tag--${badge.kind}`} key={badge.key} title={badge.title}>{badge.label}</span>)}</div>}
     </div>
   </button>
 }
@@ -239,7 +245,7 @@ function Detail({
           <h2>{documentInfo.coverHeading || documentInfo.title}</h2>
           <div className="detail-labels">
             {kind === 'slide' && <span className="detail-page-number">p.{page.pageNumber} / {related.length}</span>}
-            {kind === 'slide' && pageBadges(page).map((badge) => <span className={`detail-tag detail-tag--${badge.kind}`} key={badge.key}>{badge.label}</span>)}
+            {kind === 'slide' && pageBadges(page).map((badge) => <span className={`detail-tag detail-tag--${badge.kind}`} key={badge.key} title={badge.title}>{badge.label}</span>)}
           </div>
         </div>
         <div className="detail-visual">

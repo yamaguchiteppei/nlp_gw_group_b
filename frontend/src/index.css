@@ -233,6 +233,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .card-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
 .card-tag { padding: 2px 8px; border: 1px solid var(--visual-line); border-radius: 999px; background: var(--visual-bg); color: var(--visual-accent); font-size: 11px; line-height: 1.4; }
 .card-tag--role { border-color: var(--visual-accent); background: var(--visual-accent); color: #fff; }
+.card-tag--role-candidate { border-style: dashed; border-color: var(--visual-accent); background: var(--visual-bg); color: var(--visual-accent); }
 .load-more {
   display: block;
   margin: 46px auto 0;
@@ -314,6 +315,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .detail-page-number { margin-right: 6px; color: var(--visual-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .detail-tag { padding: 3px 9px; border: 1px solid var(--visual-line); border-radius: 999px; background: var(--visual-bg); color: var(--visual-ink); font-size: 12px; line-height: 1.4; }
 .detail-tag--role { border-color: var(--visual-accent); background: var(--visual-accent); color: #fff; }
+.detail-tag--role-candidate { border-style: dashed; border-color: var(--visual-accent); background: var(--visual-bg); color: var(--visual-accent); }
 .detail-visual { min-width: 0; padding: 20px clamp(18px, 3vw, 38px) 0; }
 .detail-artwork {
   aspect-ratio: 16 / 9;

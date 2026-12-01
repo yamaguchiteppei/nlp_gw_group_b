@@ -5,7 +5,7 @@
 | 単位 | 主な項目 | 説明 |
 | --- | --- | --- |
 | 資料 `Document` | `id`, `title`, `authors[]`, `fileName`, `format`, `folderPath[]`。追加予定: `category`, `presentationYear`, `origin` | 元ファイルと全ページに共通する情報 |
-| ページ `Page` | `id`, `documentId`, `pageNumber`, `heading`, `summary`, `tags[]`, `previewUrl`。追加予定: `slideRole` | 検索結果・詳細表示の単位。API応答では `document` に資料情報も含める |
+| ページ `Page` | `id`, `documentId`, `pageNumber`, `heading`, `summary`, `tags[]`, `previewUrl`, `slideRoleCandidate`。確定値の登録・編集は追加予定: `slideRole` | 検索結果・詳細表示の単位。API応答では `document` に資料情報も含める |
 
 `Document.id` は登録したPDF/PPTXの資料全体のID、`Page.id` は1ページのIDとする。どちらもファイル名やページ番号から作らない安定した識別子とする。`Page.documentId` で資料全体に紐づけ、`pageNumber` はその資料内で1始まりとする。`format` は `pdf` または `pptx`。著者が不明なら空配列、見出し・概要が不明なら空文字列を使う。著者は資料に、内容を表すタグはページに付ける。ページの主な役割は追加予定の `slideRole` で扱う。著者フィルタは `authors[]` 内の名前との完全一致で資料に属するページを絞り込む。
 
@@ -33,7 +33,7 @@ Embeddingは検索の内部処理に用い、生ベクトルは通常の検索�
 | --- | --- | --- | --- |
 | `category` | 資料 | `paper_reading`, `research_presentation`, `other`, `null` | 資料区分。学会名などの固有名は元フォルダで示す |
 | `presentationYear` | 資料 | 4桁の西暦年、または `null` | 発表年。Driveへの登録日・更新日とは別 |
-| `slideRole` | ページ | `title`, `background`, `related_work`, `objective`, `method`, `experiment`, `result`, `conclusion`, `other`, `null` | そのページの主な役割。複数の話題は既存のタグで補う |
+| `slideRole` | ページ | `title`, `overview`, `background`, `related_work`, `objective`, `method`, `experiment`, `result`, `conclusion`, `other`, `null` | 確認済みの主な役割。複数の話題は既存のタグで補う |
 
 `null` は未設定・不明を表し、`other` は確認したが選択肢に当てはまらない場合に使う。既存資料には読み込み時の既定値として `null` を適用し、カテゴリや役割をフォルダ名・見出しだけから確定しない。検索では指定値に完全一致させ、条件を指定しなければ未設定の資料・ページも含める。未設定値はフィルタ候補に出さない。区分と役割の候補はBackendとFrontendで同じ定義を使い、追加時にデータとUIを同時に更新する。
 
@@ -42,6 +42,8 @@ Embeddingは検索の内部処理に用い、生ベクトルは通常の検索�
 タイトル・著者・区分・発表年は資料の属性、スライドの役割・タグはページの属性とする。著者はDriveの所有者やアップロード者から推測しない。ファイル名やタイトルページから候補を得る場合も、利用者が確認・修正できるようにする。AI解析を追加する際は、推定した項目ごとに由来（入力・ファイル抽出・Drive・モデル）と確認状態を保存し、モデル名と版も記録する。推定値を人間が確認した値と区別する。
 
 見出しに「背景」「概要」「実験結果」「提案手法」などが明示されていれば、`slideRole` の候補を作れる。ただしキーワード一致を確定値として保存せず、人が訂正できるようにする。`tags[]` は話題や図の特徴など複数付けたい自由な語に使い、役割の自動判定結果を無条件でタグへ複製しない。抽出文字が乏しいページの見出し・概要は、後続のOCRやLLM解析で補う。Embeddingは類似検索に用い、見出しの文章自体を生成するものとして扱わない。
+
+現在はページ見出しの先頭語から明示的に判定できる役割を `slideRoleCandidate` としてAPI応答時に算出する。判定できないページは `null` とし、保存済みのタグや確定値 `slideRole` は変更しない。画面では候補を破線のバッジで表示する。候補の修正・確定、役割での検索は後続のAPIで扱う。
 
 資料メタデータの正本は `Document` とする。現行の `pages.json` に含まれる `Page.document` は保存時点の写しなので、更新APIの追加時にページ応答と検索は最新の `Document` から資料情報を組み立てる。これにより、タイトル・著者などを訂正した後も各ページに古い値が残らない。
 

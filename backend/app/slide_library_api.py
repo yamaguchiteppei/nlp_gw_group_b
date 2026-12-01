@@ -36,6 +36,7 @@ from app.importer import (
     extract_pages,
     run_command,
 )
+from app.role_inference import SlideRole, infer_slide_role
 
 router = APIRouter(prefix="/api", tags=["Slide Library"])
 logger = logging.getLogger(__name__)
@@ -82,6 +83,8 @@ class PageSummary(BaseModel):
     pageNumber: int
     heading: str
     summary: str
+    slideRole: SlideRole | None = None
+    slideRoleCandidate: SlideRole | None = None
     tags: list[str]
     previewUrl: str | None
     document: DocumentSummary
@@ -141,12 +144,22 @@ def read_pages() -> dict[str, Page]:
     return pages
 
 
+def with_role_candidate(page: Page) -> Page:
+    candidate = (
+        infer_slide_role(page.heading, page.pageNumber)
+        if page.slideRole is None else None
+    )
+    return page.model_copy(update={"slideRoleCandidate": candidate})
+
+
 def visible_pages() -> dict[str, Page]:
     documents = read_documents()
-    return {
-        page_id: page for page_id, page in read_pages().items()
-        if documents.get(page.documentId, {}).get("status") == "ready"
-    }
+    ready = {}
+    for page_id, page in read_pages().items():
+        if documents.get(page.documentId, {}).get("status") != "ready":
+            continue
+        ready[page_id] = with_role_candidate(page)
+    return ready
 
 
 def validate_pagination(limit: int, offset: int) -> None:
@@ -340,7 +353,7 @@ def update_tags(pageId: str, request: TagsRequest):
             raise HTTPException(status_code=404, detail="Page not found")
         page.tags = tags
         write_pages(pages)
-        return page
+        return with_role_candidate(page)
 
 
 def read_documents() -> dict:

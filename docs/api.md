@@ -14,7 +14,7 @@ APIでいうページは、PDF/PPTXの1ページを表すスライド資産で�
 | `GET /api/pages/{pageId}/preview` | ページID | プレビュー画像。存在しなければ `404` |
 | `PUT /api/pages/{pageId}/tags` | `{ "tags": string[] }` | タグを置き換え、`200` と更新後の `Page`。存在しなければ `404` |
 
-`PageSummary` には `id`, `documentId`, `pageNumber`, `heading`, `summary`, `tags[]`, `previewUrl` と、候補選択に必要な `document` の `id`, `title`, `authors[]`, `folderPath[]` を含める。`PageSummaryList` は `items`, `total`, `limit`, `offset` を持つ。一覧・検索の共通レスポンス例：
+`PageSummary` には `id`, `documentId`, `pageNumber`, `heading`, `summary`, `tags[]`, `slideRole`, `slideRoleCandidate`, `previewUrl` と、候補選択に必要な `document` の `id`, `title`, `authors[]`, `folderPath[]` を含める。`PageSummaryList` は `items`, `total`, `limit`, `offset` を持つ。一覧・検索の共通レスポンス例：
 
 ```json
 {
@@ -25,12 +25,14 @@ APIでいうページは、PDF/PPTXの1ページを表すスライド資産で�
       "pageNumber": 2,
       "heading": "研究背景",
       "summary": "研究課題を説明するサンプルページ",
-      "tags": ["背景"],
+      "tags": ["テキスト平易化"],
+      "slideRole": null,
+      "slideRoleCandidate": "background",
       "previewUrl": "/api/pages/page-001/preview",
       "document": {
         "id": "document-001",
         "title": "サンプル発表資料",
-        "authors": ["サンプル著者"],
+        "authors": ["サンプル作成者"],
         "folderPath": ["論文読み会", "2025"]
       }
     }
@@ -63,6 +65,8 @@ APIでいうページは、PDF/PPTXの1ページを表すスライド資産で�
 `GET /api/pages/{pageId}` は `PageSummary` の項目に加え、`document.fileName` と `document.format` を含む `Page` を返す。`document.id` は `documentId` と一致する。解析情報やEmbeddingの生ベクトルは含めない。
 
 `Page.document.coverHeading` には表紙の大きな見出しの抽出候補を文字列で返す。抽出できない場合は `null`。表示中ページの `heading` とは別の資料全体の情報である。既存の `authors[]` は画面上で「作成者」と表記し、紹介対象の論文著者とは区別する。`authors[]` が空の場合、`Page.document.creatorCandidate` と `creatorCandidateSource`（`cover` / `filename`）に表紙またはファイル名から得た未確認の候補を返す。候補がない場合はどちらも `null`。作成者フィルタは引き続き確認済みの `authors[]` に一致させる。自由文検索はファイル名も対象に含める。
+
+`slideRoleCandidate` は見出しから判定した未確認の役割で、一覧・検索・詳細の各応答に含める。現在の `slideRole` は確定値を登録する機能がないため `null`。候補は保存済みの `tags[]` に追加しない。見出しから判定できない場合も `null` とし、役割による絞り込みは未対応とする。
 
 登録直後のページの `tags` は空配列とし、ユーザーが `PUT /api/pages/{pageId}/tags` で付ける・修正する。空配列を送るとタグをすべて外す。タグは前後の空白を除いた空でない文字列とし、重複や空文字列を含む場合は `400` とする。
 

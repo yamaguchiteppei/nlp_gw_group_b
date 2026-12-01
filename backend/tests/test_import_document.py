@@ -78,9 +78,15 @@ def test_registered_document_has_persistent_pages_and_previews(
         "研究背景",
         "提案手法",
     ]
+    assert [page["slideRoleCandidate"] for page in listing["items"]] == [
+        "background",
+        "method",
+    ]
     page_id = listing["items"][0]["id"]
     detail = client.get(f"/api/pages/{page_id}").json()
     assert detail["document"]["coverHeading"] == "研究背景"
+    assert detail["slideRoleCandidate"] == "background"
+    assert detail["slideRole"] is None
 
     stored = json.loads(slide_library_api.PAGE_METADATA_FILE.read_text())
     assert page_id in stored
@@ -106,6 +112,7 @@ def test_registered_document_has_persistent_pages_and_previews(
         f"/api/pages/{page_id}/tags", json={"tags": ["背景"]}
     )
     assert tags.status_code == 200
+    assert tags.json()["slideRoleCandidate"] == "background"
     assert TestClient(app).get(f"/api/pages/{page_id}").json()["tags"] == ["背景"]
     tagged_search = TestClient(app).post(
         "/api/pages/search", json={"filters": {"tag": "背景"}}
