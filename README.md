@@ -14,7 +14,7 @@ PDF・PPTXをスライド単位で探し、過去資料の構成や表現を再�
 
 React/Vite・TypeScriptのフロントエンドとPythonのバックエンドで、**PDF・PPTXの登録、ページ単位の一覧・詳細表示と簡単な検索**を作る。画面はAPIを呼び、資料タイトル・著者名・ページの見出し・概要を文字列検索し、著者・タグ・元フォルダで絞り込めるようにする。
 
-Google Driveとの自動連携は後続段階で扱う。
+過去資料はGoogle Driveから事前にサーバーへ配置されたPDFを取り込む構成を想定する。Drive APIとの直接連携は初期対象に含めない。
 
 ## ローカルでの起動
 
@@ -32,14 +32,14 @@ docker compose up --build
 
 バックエンドのチェックは `docker compose exec api uv run --group dev ruff check .` と `docker compose exec api uv run --group dev pytest -q` で実行できる。フロントエンドは `frontend/` で `npm run lint` と `npm run build` を実行する。
 
-PDF/PPTXは画面から登録できる。検証用ファイルを `data/imports/` に配置することもできるが、置くだけでは自動登録されない。`data/` はGitの管理対象外で、バックエンドには `/data` としてマウントされる。初期運用では研究室メンバーが資料の閲覧・登録・編集を共通で行う。実資料を扱う前に、配信先の到達範囲とブラウザからの更新リクエストの保護を[Issue #30](https://github.com/yamaguchiteppei/nlp_gw_group_b/issues/30)で確認する。
+PDF/PPTXは画面から登録できる。`data/imports/` には事前に取得したPDFをフォルダ階層ごと配置できるが、置くだけではまだ登録されない。フォルダ単位の取り込みは追加予定である。`data/` はGitの管理対象外で、バックエンドには `/data` としてマウントされる。初期運用では研究室メンバーが資料の閲覧・登録・編集を共通で行う。実資料を扱う前に、配信先の到達範囲とブラウザからの更新リクエストの保護を[Issue #30](https://github.com/yamaguchiteppei/nlp_gw_group_b/issues/30)で確認する。
 
 ## 機能の展開
 
 | 段階 | 到達点 |
 | --- | --- |
 | 1. Slide Library | PDF・PPTXを登録し、ページを表示・保存・絞り込みできる |
-| 2. Drive連携 | 元のフォルダ階層を保ってPDFを取り込める |
+| 2. 配置済み資料の取り込み | サーバーへ事前配置したPDFを元のフォルダ階層ごと取り込める |
 | 3. 検索拡張 | タグ候補・Embedding・画像特徴などを評価して追加する |
 | 4. 生成連携 | 検索したスライドを参考に編集可能なPPTXを制作する |
 
