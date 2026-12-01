@@ -302,11 +302,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   color: #777;
   font-size: 13px;
 }
-.detail-header b { margin: 0 7px; color: #aaa; font-weight: 400; }
 .detail-header button { padding: 12px 0; border: 0; background: none; color: #333; font-size: 13px; }
 .detail-header button span { margin-left: 10px; font-size: 23px; font-weight: 300; vertical-align: -2px; }
-.detail-main { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(290px, .9fr); border-bottom: 1px solid #ddd; }
-.detail-visual { min-width: 0; padding: clamp(18px, 3vw, 43px); }
+.detail-main { width: min(1160px, 100%); margin: 0 auto; border-bottom: 1px solid #ddd; }
+.detail-title { padding: clamp(20px, 3vw, 38px) clamp(18px, 3vw, 38px) 0; overflow-wrap: anywhere; }
+.detail-document-title { margin: 0 0 7px; color: var(--visual-muted); font-size: 13px; }
+.detail-title h2 { margin: 0; font-size: clamp(22px, 2.4vw, 34px); line-height: 1.4; letter-spacing: -.035em; }
+.detail-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 13px; }
+.detail-labels:empty { display: none; }
+.detail-page-number { margin-right: 6px; color: var(--visual-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.detail-tag { padding: 3px 9px; border: 1px solid var(--visual-line); border-radius: 999px; background: var(--visual-bg); color: var(--visual-ink); font-size: 12px; line-height: 1.4; }
+.detail-visual { min-width: 0; padding: 20px clamp(18px, 3vw, 38px) 0; }
 .detail-artwork {
   aspect-ratio: 16 / 9;
   display: flex;
@@ -318,9 +324,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .slide-navigation { display: flex; align-items: center; justify-content: space-between; padding-top: 15px; color: #777; font-size: 12px; }
 .slide-navigation div { display: flex; gap: 8px; }
 .slide-navigation button { padding: 7px 12px; border: 1px solid #bbb; background: #fff; color: #444; font-size: 12px; }
-.detail-facts { overflow-wrap: anywhere; padding: clamp(20px, 2.8vw, 38px); border-left: 1px solid #ddd; background: #fff; }
-.eyebrow { margin: 0 0 9px; color: #8a8a8a; font-size: 11px; font-weight: 700; letter-spacing: .16em; }
-.detail-facts h2 { margin: 0 0 12px; font-size: clamp(21px, 2vw, 29px); line-height: 1.4; letter-spacing: -.035em; }
+.detail-facts { overflow-wrap: anywhere; padding: 0 clamp(18px, 3vw, 38px) clamp(20px, 3vw, 38px); background: #fff; }
 .detail-group { margin-top: 20px; padding-top: 17px; border-top: 1px solid #dedede; }
 .detail-group h3 { margin: 0 0 13px; color: #444; font-size: 13px; font-weight: 700; }
 .detail-group h3 span { margin-left: 5px; color: #929292; font-weight: 400; }
@@ -430,9 +434,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   }
 }
 
-@media (max-width: 1180px) {
-  .detail-main { grid-template-columns: minmax(0, 1.4fr) minmax(260px, .8fr); }
-}
 @media (max-width: 760px) {
   .site-header { height: 59px; padding: 0 19px; }
   .library { padding: 27px 19px 60px; }
@@ -453,9 +454,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .result-grid { grid-template-columns: 1fr; }
   .detail-backdrop { padding: 0; }
   .detail-shell { min-height: 100vh; }
-  .detail-main { display: block; }
-  .detail-facts { border-top: 1px solid #ddd; border-left: 0; }
-  .detail-visual { padding: 15px; }
+  .detail-visual { padding-top: 16px; }
   .detail-header { height: 56px; padding: 0 15px; }
   .related-card { width: 150px; }
   .registration-main { padding: 30px 19px 60px; }

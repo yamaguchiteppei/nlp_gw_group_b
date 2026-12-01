@@ -211,11 +211,19 @@ function Detail({
   }
   return <div className={overlay ? 'detail-backdrop' : 'detail-page'} onMouseDown={(event) => { if (overlay && event.target === event.currentTarget) onClose() }}>
     <section ref={shellRef} className="detail-shell" role={overlay ? 'dialog' : undefined} aria-modal={overlay ? true : undefined} aria-label="資料の詳細">
-      <div className="detail-header"><span>Slide Library <b>/</b> {kind === 'slide' ? 'スライド詳細' : '発表資料詳細'}</span><button ref={closeRef} type="button" onClick={onClose}>{overlay ? '閉じる' : '一覧に戻る'} <span aria-hidden="true">×</span></button></div>
+      <div className="detail-header"><span>Slide Library</span><button ref={closeRef} type="button" onClick={onClose}>{overlay ? '閉じる' : '一覧に戻る'} <span aria-hidden="true">×</span></button></div>
       {status === 'loading' && <div className="detail-message" role="status">読み込み中…</div>}
       {status === 'error' && <div className="detail-message" role="alert"><p>スライドを読み込めませんでした</p><button type="button" onClick={() => { setStatus('loading'); setRetry((value) => value + 1) }}>再試行</button></div>}
       {status === 'ready' && !page && <div className="detail-message" role="status"><p>ページを準備中です。</p><button type="button" onClick={() => { setStatus('loading'); setRetry((value) => value + 1) }}>再読み込み</button></div>}
       {status === 'ready' && page && documentInfo && <div className="detail-main">
+        <div className="detail-title">
+          {kind === 'slide' && page.heading && page.heading !== documentInfo.title && <p className="detail-document-title">{documentInfo.title}</p>}
+          <h2>{kind === 'slide' && page.heading ? page.heading : documentInfo.title}</h2>
+          <div className="detail-labels">
+            {kind === 'slide' && <span className="detail-page-number">p.{page.pageNumber} / {related.length}</span>}
+            {kind === 'slide' && page.tags.map((tag) => <span className="detail-tag" key={tag}>{tag}</span>)}
+          </div>
+        </div>
         <div className="detail-visual">
           <div className="detail-artwork" style={{ viewTransitionName: kind === 'slide' ? `slide-${id}` : `deck-${id}` }}><SlidePreview page={page} /></div>
           {kind === 'slide' && <div className="slide-navigation"><span>同じ資料の前後のページ</span><div>
@@ -226,12 +234,11 @@ function Detail({
             {related.map((item) => <button type="button" key={item.id} className={`related-card ${kind === 'slide' && id === item.id ? 'is-current' : ''}`} onClick={() => onSelectSlide(item.id)} aria-current={kind === 'slide' && id === item.id ? 'page' : undefined}><SlidePreview page={item} /><span>p.{item.pageNumber} · {item.heading || '見出しなし'}</span></button>)}
           </div></div>
         </div>
-        <aside className="detail-facts"><p className="eyebrow">{kind === 'slide' ? `SLIDE · P.${page.pageNumber}` : `DOCUMENT · ${related.length} PAGES`}</p><h2>{kind === 'slide' ? displayHeading(page) : documentInfo.title}</h2>
-          <div className="detail-group"><h3>出典と文脈</h3><dl><dt>元資料</dt><dd>{documentInfo.title}</dd><dt>著者</dt><dd>{documentInfo.authors.join('、') || '未登録'}</dd><dt>元フォルダ</dt><dd>{documentInfo.folderPath.join(' / ') || '未登録'}</dd><dt>登録形式</dt><dd>{documentInfo.format.toUpperCase()}</dd></dl></div>
-          {kind === 'slide' && page.tags.length > 0 && <div className="detail-group"><h3>タグ</h3><p>{page.tags.join('、')}</p></div>}
+        <section className="detail-facts" aria-labelledby="detail-source-title">
+          <div className="detail-group"><h3 id="detail-source-title">出典</h3><dl><dt>資料名</dt><dd>{documentInfo.title}</dd><dt>著者</dt><dd>{documentInfo.authors.join('、') || '未登録'}</dd><dt>元フォルダ</dt><dd>{documentInfo.folderPath.join(' / ') || '未登録'}</dd><dt>登録形式</dt><dd>{documentInfo.format.toUpperCase()}</dd></dl></div>
           <button type="button" className="source-button" disabled={downloadStatus === 'loading'} onClick={() => { void downloadSource() }}>{downloadStatus === 'loading' ? 'ダウンロードを準備中…' : '元資料全体をダウンロード'}</button>
           {downloadStatus === 'error' && <p className="download-error" role="alert">元資料を取得できませんでした。再試行してください。</p>}
-        </aside>
+        </section>
       </div>}
     </section>
   </div>
