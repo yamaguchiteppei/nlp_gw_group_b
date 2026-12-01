@@ -8,6 +8,9 @@ export type DocumentSummary = {
 export type DocumentDetail = DocumentSummary & {
   fileName: string
   format: 'pdf' | 'pptx'
+  coverHeading?: string | null
+  creatorCandidate?: string | null
+  creatorCandidateSource?: 'cover' | 'filename' | null
 }
 
 export type PageSummary = {
@@ -16,6 +19,7 @@ export type PageSummary = {
   pageNumber: number
   heading: string
   summary: string
+  slideRole?: string | null
   tags: string[]
   previewUrl: string | null
   document: DocumentSummary

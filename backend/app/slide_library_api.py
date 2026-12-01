@@ -11,6 +11,7 @@ import tempfile
 import unicodedata
 import uuid
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
@@ -27,7 +28,14 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.importer import ImportFailure, extract_pages
+from app.importer import (
+    ImportFailure,
+    extract_cover_heading,
+    extract_creator_from_cover,
+    extract_creator_from_filename,
+    extract_pages,
+    run_command,
+)
 
 router = APIRouter(prefix="/api", tags=["Slide Library"])
 logger = logging.getLogger(__name__)
@@ -63,6 +71,9 @@ class DocumentSummary(BaseModel):
 class DocumentDetail(DocumentSummary):
     fileName: str
     format: str
+    coverHeading: str | None = None
+    creatorCandidate: str | None = None
+    creatorCandidateSource: Literal["cover", "filename"] | None = None
 
 
 class PageSummary(BaseModel):
@@ -180,7 +191,7 @@ def search_pages(request: SearchRequest):
     for page in visible_pages().values():
         doc = page.document
         searchable = " ".join(
-            [doc.title, *doc.authors, page.heading, page.summary]
+            [doc.title, doc.fileName, *doc.authors, page.heading, page.summary]
         )
 
         normalized = unicodedata.normalize("NFKC", searchable).casefold()
@@ -213,7 +224,78 @@ def get_page(pageId: str):
     page = visible_pages().get(pageId)
     if page is None:
         raise HTTPException(status_code=404, detail="Page not found")
-    return page
+    document = read_documents().get(page.documentId, {})
+    cover_heading = page.document.coverHeading or document.get("coverHeading")
+    creator_candidate = page.document.creatorCandidate or document.get(
+        "creatorCandidate"
+    )
+    creator_source = page.document.creatorCandidateSource or document.get(
+        "creatorCandidateSource"
+    )
+    if not cover_heading or (not creator_candidate and not page.document.authors):
+        source_path = Path(document.get("savedPath", "")).resolve()
+        if (
+            source_path.is_relative_to(UPLOAD_DIR.resolve())
+            and source_path.is_file()
+        ):
+            try:
+                extracted_heading, cover_creator = cached_cover_metadata(
+                    str(source_path), document.get("format", ""),
+                    document.get("contentSha256", ""),
+                )
+                cover_heading = cover_heading or extracted_heading
+            except ImportFailure:
+                cover_creator = None
+        else:
+            cover_creator = None
+    else:
+        cover_creator = None
+    if not creator_candidate and not page.document.authors:
+        creator_candidate = cover_creator or extract_creator_from_filename(
+            document.get("fileName", "")
+        )
+        if creator_candidate:
+            creator_source = "cover" if cover_creator else "filename"
+    return page.model_copy(
+        update={
+            "document": page.document.model_copy(
+                update={
+                    "coverHeading": cover_heading or None,
+                    "creatorCandidate": creator_candidate,
+                    "creatorCandidateSource": creator_source,
+                }
+            )
+        }
+    )
+
+
+@lru_cache(maxsize=256)
+def cached_cover_metadata(
+    source_path: str, source_format: str, content_hash: str
+) -> tuple[str, str | None]:
+    if source_format == "pdf":
+        pdf_path = Path(source_path)
+        return extract_cover_heading(pdf_path), extract_creator_from_cover(
+            run_command(
+                ["pdftotext", "-f", "1", "-l", "1", "-layout",
+                 "-enc", "UTF-8", str(pdf_path), "-"],
+                "表紙の作成者候補を取得できませんでした",
+            )
+        )
+    if source_format != "pptx":
+        return "", None
+    with tempfile.TemporaryDirectory(prefix="slide-cover-", dir=DATA_DIR) as name:
+        workspace = Path(name)
+        profile = (workspace / "libreoffice-profile").as_uri()
+        run_command(
+            ["soffice", f"-env:UserInstallation={profile}", "--headless",
+             "--convert-to", "pdf", "--outdir", str(workspace), source_path],
+            "PPTXの表紙を取得できませんでした",
+        )
+        pdf_path = workspace / f"{Path(source_path).stem}.pdf"
+        if not pdf_path.is_file():
+            return "", None
+        return cached_cover_metadata(str(pdf_path), "pdf", content_hash)
 
 
 @router.get(
@@ -383,6 +465,9 @@ async def upload_document(
 def set_document_result(
     document_id: str, status: Literal["ready", "failed"],
     page_count: int | None = None, error: str | None = None,
+    cover_heading: str | None = None,
+    creator_candidate: str | None = None,
+    creator_candidate_source: Literal["cover", "filename"] | None = None,
 ) -> None:
     with DOCUMENTS_LOCK, metadata_file_lock():
         documents = read_documents()
@@ -390,6 +475,11 @@ def set_document_result(
         if document is None:
             return
         document.update(status=status, pageCount=page_count, error=error)
+        if cover_heading:
+            document["coverHeading"] = cover_heading
+        if creator_candidate:
+            document["creatorCandidate"] = creator_candidate
+            document["creatorCandidateSource"] = creator_candidate_source
         write_documents(documents)
 
 
@@ -408,7 +498,17 @@ def process_document(document_id: str) -> None:
 
         with tempfile.TemporaryDirectory(prefix="slide-import-", dir=DATA_DIR) as name:
             workspace = Path(name)
-            extracted = extract_pages(source_path, document["format"], workspace)
+            extracted, cover_heading, cover_creator = extract_pages(
+                source_path, document["format"], workspace
+            )
+            creator_candidate = None
+            creator_source = None
+            if not document["authors"]:
+                creator_candidate = cover_creator or extract_creator_from_filename(
+                    document["fileName"]
+                )
+                if creator_candidate:
+                    creator_source = "cover" if cover_creator else "filename"
             staged_previews = workspace / "previews"
             staged_previews.mkdir()
 
@@ -419,6 +519,9 @@ def process_document(document_id: str) -> None:
                 folderPath=document["folderPath"],
                 fileName=document["fileName"],
                 format=document["format"],
+                coverHeading=cover_heading or None,
+                creatorCandidate=creator_candidate,
+                creatorCandidateSource=creator_source,
             )
             new_pages = {}
             for extracted_page in extracted:
@@ -451,7 +554,12 @@ def process_document(document_id: str) -> None:
                 pages.update(new_pages)
                 write_pages(pages)
 
-        set_document_result(document_id, "ready", page_count=len(new_pages))
+        set_document_result(
+            document_id, "ready", page_count=len(new_pages),
+            cover_heading=cover_heading,
+            creator_candidate=creator_candidate,
+            creator_candidate_source=creator_source,
+        )
     except ImportFailure as exc:
         error = str(exc)
     except Exception:
