@@ -227,7 +227,6 @@ function Detail({
           </div></div>
         </div>
         <aside className="detail-facts"><p className="eyebrow">{kind === 'slide' ? `SLIDE · P.${page.pageNumber}` : `DOCUMENT · ${related.length} PAGES`}</p><h2>{kind === 'slide' ? displayHeading(page) : documentInfo.title}</h2>
-          {kind === 'slide' && page.summary && <p className="detail-summary">{page.summary}</p>}
           <div className="detail-group"><h3>出典と文脈</h3><dl><dt>元資料</dt><dd>{documentInfo.title}</dd><dt>著者</dt><dd>{documentInfo.authors.join('、') || '未登録'}</dd><dt>元フォルダ</dt><dd>{documentInfo.folderPath.join(' / ') || '未登録'}</dd><dt>登録形式</dt><dd>{documentInfo.format.toUpperCase()}</dd></dl></div>
           {kind === 'slide' && page.tags.length > 0 && <div className="detail-group"><h3>タグ</h3><p>{page.tags.join('、')}</p></div>}
           <button type="button" className="source-button" disabled={downloadStatus === 'loading'} onClick={() => { void downloadSource() }}>{downloadStatus === 'loading' ? 'ダウンロードを準備中…' : '元資料全体をダウンロード'}</button>
