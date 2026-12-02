@@ -17,11 +17,11 @@
 .registration-section, .registration-dropzone, .registration-form-heading,
 .registration-actions, .registration-complete, .detail-facts, .detail-group,
 .same-deck { border-color: var(--visual-line); }
-.site-header strong, .card-heading, .detail-facts h2, .registration-main h1,
+.site-header strong, .card-heading, .detail-title h2, .registration-main h1,
 .registration-form-heading h2 { color: var(--visual-ink); }
-.card-deck, .card-meta, .card-secondary span, .detail-group dt,
+.card-deck, .card-meta, .detail-group dt,
 .registration-field small, .registration-form-heading span { color: var(--visual-muted); }
-.card-meta, .eyebrow { font-variant-numeric: tabular-nums; }
+.card-meta { font-variant-numeric: tabular-nums; }
 .result-tabs button[aria-selected=true] { border-bottom-color: var(--visual-accent); color: var(--visual-ink); }
 .thumbnail, .detail-artwork { border-color: var(--visual-line); background: var(--visual-paper); }
 .result-card:hover .thumbnail, .result-card:focus-visible .thumbnail { border-color: var(--visual-accent); }
@@ -41,9 +41,7 @@
 .thumbnail { border: 1px solid var(--visual-line); box-shadow: 0 2px 8px rgba(32, 55, 67, .08); transition: transform 180ms cubic-bezier(.2, .8, .2, 1), box-shadow 180ms ease, border-color 180ms ease; }
 .result-card:hover .thumbnail, .result-card:focus-visible .thumbnail { transform: translateY(-4px); box-shadow: 5px 7px 0 var(--visual-shadow), 0 14px 24px rgba(32, 55, 67, .12); }
 .card-heading { font-size: 19px; font-weight: 750; }
-.card-secondary span { color: var(--visual-accent); font-weight: 700; }
 .detail-shell { border: 2px solid var(--visual-ink); background: var(--visual-paper); }
-.detail-facts h2 { font-size: clamp(23px, 2.4vw, 34px); }
 .registration-dropzone { border: 1px solid var(--visual-line); box-shadow: 3px 3px 0 var(--visual-shadow); }
 
 .mascot { display: block; object-fit: contain; }
