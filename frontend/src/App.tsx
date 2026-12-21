@@ -49,6 +49,29 @@ function displayHeading(page: PageSummary) {
   return page.heading || `p.${page.pageNumber} · 見出しなし`
 }
 
+const roleLabels: Record<string, string> = {
+  title: '表紙', overview: '概要', background: '背景', related_work: '関連研究', objective: '目的',
+  method: '提案手法', experiment: '実験', result: '結果', conclusion: 'まとめ',
+}
+
+function pageBadges(page: PageSummary) {
+  const roleCode = page.slideRole ?? page.slideRoleCandidate
+  const role = roleCode && roleCode !== 'other'
+    ? roleLabels[roleCode] ?? roleCode
+    : null
+  const inferred = !page.slideRole && !!page.slideRoleCandidate
+  return [
+    ...(role ? [{
+      key: `role-${roleCode}`, label: role,
+      kind: inferred ? 'role-candidate' : 'role',
+      title: inferred ? '見出しから推定した役割' : undefined,
+    }] : []),
+    ...page.tags.filter((tag) => tag !== role).map((tag) => ({
+      key: `tag-${tag}`, label: tag, kind: 'tag', title: undefined,
+    })),
+  ]
+}
+
 function SearchSkeleton({ gridStyle }: { gridStyle: CSSProperties }) {
   return <div className="search-loading" role="status" aria-live="polite">
     <span className="search-loading-label">読み込み中…</span>
@@ -78,11 +101,11 @@ function FilterControls({
   const folders = [...new Set(pages.flatMap((page) => page.document.folderPath.map((_, index) => page.document.folderPath.slice(0, index + 1).join('/'))))].sort((a, b) => a.localeCompare(b, 'ja'))
   const authors = [...new Set(pages.flatMap((page) => page.document.authors))].sort((a, b) => a.localeCompare(b, 'ja'))
   return <div className="filter-controls">
-    <label className="filter-field"><span className="sr-only">元フォルダ</span><select value={filters.folderPath} onChange={(event) => onChange({ ...filters, folderPath: event.target.value })}>
-      <option value="">元フォルダ</option>{folders.map((folder) => <option key={folder} value={folder}>{folder}</option>)}
+    <label className="filter-field"><span className="sr-only">ディレクトリ</span><select value={filters.folderPath} onChange={(event) => onChange({ ...filters, folderPath: event.target.value })}>
+      <option value="">ディレクトリ</option>{folders.map((folder) => <option key={folder} value={folder}>{folder}</option>)}
     </select></label>
-    <label className="filter-field"><span className="sr-only">著者</span><select value={filters.author} onChange={(event) => onChange({ ...filters, author: event.target.value })}>
-      <option value="">著者</option>{authors.map((author) => <option key={author} value={author}>{author}</option>)}
+    <label className="filter-field"><span className="sr-only">作成者</span><select value={filters.author} onChange={(event) => onChange({ ...filters, author: event.target.value })}>
+      <option value="">作成者</option>{authors.map((author) => <option key={author} value={author}>{author}</option>)}
     </select></label>
     <label className="filter-field"><span className="sr-only">タグ</span><select value={filters.tag} onChange={(event) => onChange({ ...filters, tag: event.target.value })}>
       <option value="">タグ</option>{tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
@@ -98,13 +121,14 @@ function ResultCard({
   const transitionName = page ? `slide-${page.id}` : `deck-${deck!.id}`
   const title = page ? displayHeading(page) : deck!.title
   const authors = preview.document.authors.join('・')
+  const badges = page ? pageBadges(page) : []
   return <button type="button" className="result-card" onClick={onClick} aria-label={`${title}の詳細を開く`}>
     <div className="thumbnail" style={{ viewTransitionName: activeTransitionName === transitionName ? transitionName : 'none' }}><SlidePreview page={preview} /></div>
     <div className="card-copy">
       <div className="card-heading">{title}</div>
       {page && <div className="card-deck" title={preview.document.title}>{preview.document.title}</div>}
       <div className="card-meta">{authors}{authors && page ? ' · ' : ''}{page ? `p.${page.pageNumber}` : `一致 ${deck!.pages.length}ページ`}</div>
-      {page && page.tags.length > 0 && <div className="card-secondary"><span>{page.tags.join(' · ')}</span></div>}
+      {badges.length > 0 && <div className="card-tags">{badges.map((badge) => <span className={`card-tag card-tag--${badge.kind}`} key={badge.key} title={badge.title}>{badge.label}</span>)}</div>}
     </div>
   </button>
 }
@@ -211,11 +235,19 @@ function Detail({
   }
   return <div className={overlay ? 'detail-backdrop' : 'detail-page'} onMouseDown={(event) => { if (overlay && event.target === event.currentTarget) onClose() }}>
     <section ref={shellRef} className="detail-shell" role={overlay ? 'dialog' : undefined} aria-modal={overlay ? true : undefined} aria-label="資料の詳細">
-      <div className="detail-header"><span>Slide Library <b>/</b> {kind === 'slide' ? 'スライド詳細' : '発表資料詳細'}</span><button ref={closeRef} type="button" onClick={onClose}>{overlay ? '閉じる' : '一覧に戻る'} <span aria-hidden="true">×</span></button></div>
+      <div className="detail-header"><span>Slide Library</span><button ref={closeRef} type="button" onClick={onClose}>{overlay ? '閉じる' : '一覧に戻る'} <span aria-hidden="true">×</span></button></div>
       {status === 'loading' && <div className="detail-message" role="status">読み込み中…</div>}
       {status === 'error' && <div className="detail-message" role="alert"><p>スライドを読み込めませんでした</p><button type="button" onClick={() => { setStatus('loading'); setRetry((value) => value + 1) }}>再試行</button></div>}
       {status === 'ready' && !page && <div className="detail-message" role="status"><p>ページを準備中です。</p><button type="button" onClick={() => { setStatus('loading'); setRetry((value) => value + 1) }}>再読み込み</button></div>}
       {status === 'ready' && page && documentInfo && <div className="detail-main">
+        <div className="detail-title">
+          {documentInfo.coverHeading && documentInfo.coverHeading !== documentInfo.title && <p className="detail-document-title">{documentInfo.title}</p>}
+          <h2>{documentInfo.coverHeading || documentInfo.title}</h2>
+          <div className="detail-labels">
+            {kind === 'slide' && <span className="detail-page-number">p.{page.pageNumber} / {related.length}</span>}
+            {kind === 'slide' && pageBadges(page).map((badge) => <span className={`detail-tag detail-tag--${badge.kind}`} key={badge.key} title={badge.title}>{badge.label}</span>)}
+          </div>
+        </div>
         <div className="detail-visual">
           <div className="detail-artwork" style={{ viewTransitionName: kind === 'slide' ? `slide-${id}` : `deck-${id}` }}><SlidePreview page={page} /></div>
           {kind === 'slide' && <div className="slide-navigation"><span>同じ資料の前後のページ</span><div>
@@ -226,12 +258,11 @@ function Detail({
             {related.map((item) => <button type="button" key={item.id} className={`related-card ${kind === 'slide' && id === item.id ? 'is-current' : ''}`} onClick={() => onSelectSlide(item.id)} aria-current={kind === 'slide' && id === item.id ? 'page' : undefined}><SlidePreview page={item} /><span>p.{item.pageNumber} · {item.heading || '見出しなし'}</span></button>)}
           </div></div>
         </div>
-        <aside className="detail-facts"><p className="eyebrow">{kind === 'slide' ? `SLIDE · P.${page.pageNumber}` : `DOCUMENT · ${related.length} PAGES`}</p><h2>{kind === 'slide' ? displayHeading(page) : documentInfo.title}</h2>
-          <div className="detail-group"><h3>出典と文脈</h3><dl><dt>元資料</dt><dd>{documentInfo.title}</dd><dt>著者</dt><dd>{documentInfo.authors.join('、') || '未登録'}</dd><dt>元フォルダ</dt><dd>{documentInfo.folderPath.join(' / ') || '未登録'}</dd><dt>登録形式</dt><dd>{documentInfo.format.toUpperCase()}</dd></dl></div>
-          {kind === 'slide' && page.tags.length > 0 && <div className="detail-group"><h3>タグ</h3><p>{page.tags.join('、')}</p></div>}
+        <section className="detail-facts" aria-labelledby="detail-source-title">
+          <div className="detail-group"><h3 id="detail-source-title">出典</h3><dl><dt>{documentInfo.authors.length > 0 ? '作成者' : documentInfo.creatorCandidate ? '作成者候補' : '作成者'}</dt><dd>{documentInfo.authors.join('、') || documentInfo.creatorCandidate || '未登録'}</dd>{documentInfo.folderPath.length > 0 && <><dt>ディレクトリ</dt><dd>{documentInfo.folderPath.join(' / ')}</dd></>}<dt>登録形式</dt><dd>{documentInfo.format.toUpperCase()}</dd><dt>ファイル名</dt><dd>{documentInfo.fileName}</dd></dl></div>
           <button type="button" className="source-button" disabled={downloadStatus === 'loading'} onClick={() => { void downloadSource() }}>{downloadStatus === 'loading' ? 'ダウンロードを準備中…' : '元資料全体をダウンロード'}</button>
           {downloadStatus === 'error' && <p className="download-error" role="alert">元資料を取得できませんでした。再試行してください。</p>}
-        </aside>
+        </section>
       </div>}
     </section>
   </div>
@@ -429,8 +460,8 @@ function App() {
       <header className="site-header"><Brand /><button type="button" className="header-register" onClick={openRegistration}>資料を登録</button></header>
       <main className={`library${sidebarCollapsed ? ' library--sidebar-collapsed' : ''}`}>
         <div className="search-area"><form className="search-form" role="search" onSubmit={(event) => { event.preventDefault(); update({ query: draft }) }}>
-          <label htmlFor="library-query" className="sr-only">内容・著者・資料名を検索</label>
-          <input id="library-query" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="スライドの内容・著者・資料名を検索" />
+          <label htmlFor="library-query" className="sr-only">内容・作成者・資料名を検索</label>
+          <input id="library-query" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="スライドの内容・作成者・資料名を検索" />
           <button type="submit">検索</button>
         </form></div>
         <div className="results-frame">
@@ -446,7 +477,7 @@ function App() {
               </div>
               <div className="results-actions">{maxColumns >= 2 && <div className="column-switch" role="group" aria-label="グリッドの列数">{([2, 3, 4] as const).map((count) => <button key={count} type="button" aria-label={`${count}列表示`} aria-pressed={effectiveColumns === count} disabled={count > maxColumns} onClick={() => setGridColumns((current) => ({ ...current, [sidebarCollapsed ? 'collapsed' : 'expanded']: count }))}>{count}</button>)}</div>}</div>
             </div>
-            {activeFilters.length > 0 && <div className="active-row">{activeFilters.map(([key, value]) => <button key={key} type="button" onClick={() => update({ filters: { ...filters, [key]: '' } })}>{key === 'tag' ? 'タグ' : key === 'author' ? '著者' : '元フォルダ'}: {value} <span aria-hidden="true">×</span></button>)}<button type="button" className="clear-button" onClick={() => update({ filters: emptyFilters })}>条件を解除</button></div>}
+            {activeFilters.length > 0 && <div className="active-row">{activeFilters.map(([key, value]) => <button key={key} type="button" onClick={() => update({ filters: { ...filters, [key]: '' } })}>{key === 'tag' ? 'タグ' : key === 'author' ? '作成者' : 'ディレクトリ'}: {value} <span aria-hidden="true">×</span></button>)}<button type="button" className="clear-button" onClick={() => update({ filters: emptyFilters })}>条件を解除</button></div>}
             <div ref={resultScrollRef} className="result-scroll" role="region" aria-label="検索結果の一覧" aria-busy={searchStatus === 'loading'} tabIndex={0}>
               {searchStatus === 'loading' ? <SearchSkeleton gridStyle={gridStyle} /> : searchStatus === 'error' ? <SearchMessage kind="error" onRetry={() => { setSearchStatus('loading'); setRetry((value) => value + 1) }} /> : results.length ? <>
                 <div className="result-grid" style={gridStyle}>

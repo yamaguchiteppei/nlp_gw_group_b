@@ -33,6 +33,15 @@ def sample_page() -> slide_library_api.Page:
     )
 
 
+def test_confirmed_role_hides_heading_candidate() -> None:
+    page = sample_page().model_copy(update={"slideRole": "method"})
+
+    visible = slide_library_api.with_role_candidate(page)
+
+    assert visible.slideRole == "method"
+    assert visible.slideRoleCandidate is None
+
+
 def test_document_pages_are_ordered_and_paginated(isolated_pages, monkeypatch) -> None:
     sample = sample_page()
     pages = {

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,9 +37,56 @@ def run_command(args: list[str], error_message: str, timeout: int = 120) -> str:
     return result.stdout
 
 
+def extract_cover_heading(pdf_path: Path) -> str:
+    """Use the largest text block on the first PDF page as a title candidate."""
+    xml = run_command(
+        ["pdftotext", "-f", "1", "-l", "1", "-bbox-layout", str(pdf_path), "-"],
+        "表紙の見出しを取得できませんでした",
+    )
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return ""
+
+    candidates: list[tuple[float, float, str]] = []
+    for block in root.findall(".//{*}block"):
+        lines = block.findall("{*}line")
+        if not lines:
+            continue
+        text = " ".join(
+            " ".join(word.text or "" for word in line.findall("{*}word"))
+            for line in lines
+        ).strip()
+        if not text:
+            continue
+        heights = [
+            float(line.attrib["yMax"]) - float(line.attrib["yMin"])
+            for line in lines
+        ]
+        candidates.append((max(heights), -float(block.attrib["yMin"]), text))
+
+    return max(candidates, default=(0, 0, ""))[2][:200]
+
+
+def extract_creator_from_cover(text: str) -> str | None:
+    match = re.search(r"(?:発表者|作成者)\s*[：:]\s*([^\n]+)", text)
+    if match is None:
+        return None
+    candidate = match.group(1).strip()
+    return candidate[:80] if candidate else None
+
+
+def extract_creator_from_filename(filename: str) -> str | None:
+    for candidate in reversed(re.findall(r"[（(]([^()（）]+)[）)]", filename)):
+        candidate = candidate.strip()
+        if re.fullmatch(r"[\u3040-\u30ff\u3400-\u9fff\s・]{2,30}", candidate):
+            return candidate
+    return None
+
+
 def extract_pages(
     source_path: Path, source_format: str, workspace: Path
-) -> list[ExtractedPage]:
+) -> tuple[list[ExtractedPage], str, str | None]:
     pdf_path = source_path
     if source_format == "pptx":
         profile = (workspace / "libreoffice-profile").as_uri()
@@ -112,4 +160,8 @@ def extract_pages(
                 image_path=preview_paths[page_number],
             )
         )
-    return pages
+    try:
+        cover_heading = extract_cover_heading(pdf_path)
+    except ImportFailure:
+        cover_heading = ""
+    return pages, cover_heading, extract_creator_from_cover(text_pages[0])

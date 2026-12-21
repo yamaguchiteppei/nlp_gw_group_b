@@ -200,8 +200,8 @@ export function RegistrationPage({ onBack, onCompleteBack, onOpenDocument, onReg
           <div className="registration-form-heading"><h2>登録情報</h2><span>ファイル名からタイトルを仮入力しています。確認して修正してください。</span></div>
           <div className="registration-fields">
             <label className="registration-field registration-field--wide"><span>資料タイトル <b>必須</b></span><input value={values.title} required maxLength={200} disabled={metadataLocked} onChange={(event) => setValue('title', event.target.value)} /></label>
-            <label className="registration-field registration-field--wide"><span>著者</span><textarea value={values.authors} rows={2} disabled={metadataLocked} placeholder={'1行に1人ずつ入力'} onChange={(event) => setValue('authors', event.target.value)} /></label>
-            <label className="registration-field registration-field--wide"><span>元フォルダ</span><input value={values.folderPath} disabled={metadataLocked} placeholder="例: 論文読会 / 2026" onChange={(event) => setValue('folderPath', event.target.value)} /><small>階層は / で区切って入力</small></label>
+            <label className="registration-field registration-field--wide"><span>作成者</span><textarea value={values.authors} rows={2} disabled={metadataLocked} placeholder={'1行に1人ずつ入力'} onChange={(event) => setValue('authors', event.target.value)} /></label>
+            <label className="registration-field registration-field--wide"><span>ディレクトリ</span><input value={values.folderPath} disabled={metadataLocked} placeholder="例: 論文読会 / 2026" onChange={(event) => setValue('folderPath', event.target.value)} /><small>階層は / で区切って入力</small></label>
           </div>
 
           {(busy || phase === 'failed' || phase === 'deferred') && <div className="registration-progress" role="status" aria-live="polite">

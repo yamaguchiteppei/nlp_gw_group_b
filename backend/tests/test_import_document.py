@@ -78,7 +78,16 @@ def test_registered_document_has_persistent_pages_and_previews(
         "研究背景",
         "提案手法",
     ]
+    assert [page["slideRoleCandidate"] for page in listing["items"]] == [
+        "background",
+        "method",
+    ]
     page_id = listing["items"][0]["id"]
+    detail = client.get(f"/api/pages/{page_id}").json()
+    assert detail["document"]["coverHeading"] == "研究背景"
+    assert detail["slideRoleCandidate"] == "background"
+    assert detail["slideRole"] is None
+
     stored = json.loads(slide_library_api.PAGE_METADATA_FILE.read_text())
     assert page_id in stored
     preview = client.get(f"/api/pages/{page_id}/preview")
@@ -103,6 +112,7 @@ def test_registered_document_has_persistent_pages_and_previews(
         f"/api/pages/{page_id}/tags", json={"tags": ["背景"]}
     )
     assert tags.status_code == 200
+    assert tags.json()["slideRoleCandidate"] == "background"
     assert TestClient(app).get(f"/api/pages/{page_id}").json()["tags"] == ["背景"]
     tagged_search = TestClient(app).post(
         "/api/pages/search", json={"filters": {"tag": "背景"}}
@@ -125,6 +135,24 @@ def test_registered_document_has_persistent_pages_and_previews(
         "/api/pages/search", json={"filters": {"author": "別の著者"}}
     ).json()
     assert missing_author["total"] == 0
+
+    # 既存ページの表紙情報が欠けても取得でき、未確認の作成者を候補にする。
+    stored[page_id]["document"].pop("coverHeading")
+    stored[page_id]["document"]["authors"] = []
+    stored[page_id]["document"]["fileName"] = f"20251126（前川大輔）.{format}"
+    slide_library_api.PAGE_METADATA_FILE.write_text(json.dumps(stored))
+    documents = slide_library_api.read_documents()
+    documents[document_id]["authors"] = []
+    documents[document_id]["fileName"] = f"20251126（前川大輔）.{format}"
+    slide_library_api.write_documents(documents)
+    legacy_detail = client.get(f"/api/pages/{page_id}").json()
+    assert legacy_detail["document"]["coverHeading"] == "研究背景"
+    assert legacy_detail["document"]["creatorCandidate"] == "前川大輔"
+    assert legacy_detail["document"]["creatorCandidateSource"] == "filename"
+    creator_search = client.post(
+        "/api/pages/search", json={"query": "前川大輔"}
+    ).json()
+    assert page_id in [item["id"] for item in creator_search["items"]]
 
 
 @pytest.mark.parametrize("filename, content", [
