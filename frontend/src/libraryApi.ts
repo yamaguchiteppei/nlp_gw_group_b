@@ -167,3 +167,52 @@ export async function getSourceFile(
     filename: responseFilename(response.headers.get('content-disposition'), fallbackName),
   }
 }
+
+export type DriveItem = { id: string; name: string; mimeType: string; size?: string }
+export type DriveListing = {
+  path: { id: string; name: string }[]
+  items: DriveItem[]
+  nextPageToken: string | null
+}
+export function listDriveFiles(folderId: string | undefined, pageToken: string | undefined, signal: AbortSignal): Promise<DriveListing> {
+  const params = new URLSearchParams()
+  if (folderId) params.set('folderId', folderId)
+  if (pageToken) params.set('pageToken', pageToken)
+  return json(`/api/drive/files?${params}`, { signal }, 90_000)
+}
+export function registerDriveDocument(
+  details: { fileId: string; title: string; authors: string[]; requestId: string },
+  signal: AbortSignal,
+): Promise<{ id: string; status: 'pending' }> {
+  return json('/api/drive/documents', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(details), signal,
+  }, 180_000)
+}
+
+export type DriveImportJob = {
+  id: string
+  folderId: string
+  includeSubfolders: boolean
+  status: 'pending' | 'running' | 'completed' | 'failed'
+  phase: 'scanning' | 'importing' | 'finished'
+  total: number
+  completed: number
+  skipped: number
+  failed: number
+  error: string | null
+  items: { fileId: string; name: string; status: string; documentId: string | null; error: string | null }[]
+}
+export function startDriveImport(folderId: string, includeSubfolders: boolean, requestId: string, signal: AbortSignal): Promise<DriveImportJob> {
+  return json('/api/imports/google-drive', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folderId, includeSubfolders, requestId }), signal,
+  }, 90_000)
+}
+export function getDriveImport(id: string, signal: AbortSignal): Promise<DriveImportJob> {
+  return json(`/api/imports/${encodeURIComponent(id)}`, { signal })
+}
+
+export function getLatestDriveImport(signal: AbortSignal): Promise<DriveImportJob | null> {
+  return json('/api/imports/google-drive/latest', { signal })
+}

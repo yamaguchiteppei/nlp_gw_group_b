@@ -119,23 +119,50 @@ Backendは登録したPDF/PPTXをページ画像とテキストに変換し、�
 
 検索画面では現在の元フォルダ・著者・タグに資料区分・発表年・ページの役割を加える。資料単位表示でも同じページ検索結果を資料IDでまとめるため、`slideRole` は「その役割のページを含む資料」という意味になる。候補はFacet APIから取得し、ページ一覧を全件取得して候補を作る方式を置き換える。
 
-## Drive PDF取り込みのAPI案（Issue #6・未実装）
+## Driveからの一括取り込み（実装済み）
 
-最初の実用単位は、選択したDriveフォルダ配下のPDFを一度取り込む操作とする。子フォルダも対象にでき、取り込み済みの資料は飛ばす。自動同期・更新されたPDFの再取り込みは別途設計する。手動のPDF/PPTX登録APIは、Driveにない資料のために残す。
+サーバー側のサービスアカウント設定は[README](../README.md#研究室のgoogle-drive接続)を参照する。起動時と既定300秒ごと（前ジョブ終了後）に、設定フォルダと全サブフォルダを自動取り込みする。画面からの手動一括登録も利用できる。
 
-| メソッド・パス案 | 入力・応答 |
+| メソッド・パス | 入力・応答 |
 | --- | --- |
-| `GET /api/drive/folders?parentId=...` | 取り込みを許可した範囲の子フォルダをID・名前・表示用階層とともに返す。画面の階層選択に使う |
-| `POST /api/imports/google-drive` | `{ "folderId": "...", "includeSubfolders": true }` を受け、`202` と取込ジョブID・状態を返す |
-| `GET /api/imports/{importId}` | ジョブの状態、対象・完了・スキップ・失敗件数と、失敗したファイルの概要を返す |
+| `GET /api/drive/files?folderId=...&pageToken=...` | 両引数は任意。省略時は設定したルートフォルダ。`path: [{id,name}]`, `items: [{id,name,mimeType,size?}]`, `nextPageToken: string or null`。最大100件のDrive結果から対応形式を抽出するため、空でも次ページがある場合がある |
+| `POST /api/imports/google-drive` | JSON `{ "folderId": "...", "includeSubfolders": true, "requestId": "UUID" }`。`folderId` 必須。子フォルダは既定で含む。`requestId` 省略時はサーバー生成。`202` とジョブ情報を返す |
+| `GET /api/imports/google-drive/latest` | 設定したルートを対象とする最新ジョブ。手動・自動共通。存在しなければ `null`。クライアントID・鍵・トークンは返さない |
+| `GET /api/imports/{importId}` | ジョブIDから現在の進捗・結果を返す。存在しなければ `404` |
 
-フォルダIDは表示名ではなく識別子として扱い、対象は許可されたフォルダ階層に限定する。ジョブ開始前に選択したフォルダと共有条件を確認する。対象が多くてもHTTPリクエスト中に全件処理せず、ジョブとして進捗と部分失敗を確認できるようにする。ジョブごとの対象件数・同時処理数・保存容量には上限を設ける。
+ジョブ情報の例:
 
-各PDFの本体はライブラリ側へ保存して既存の取込処理に渡す。資料にはDriveファイルID、更新時刻、取得できたフォルダのID・名前を保存し、`folderPath[]` は表示用に生成する。PDF以外やダウンロード不可のファイルはスキップまたは失敗として報告し、既存の50 MiB上限を各ファイルのダウンロード中にも適用して、失敗時は途中ファイルを削除する。
+```json
+{
+  "id": "UUID",
+  "folderId": "folder-id",
+  "includeSubfolders": true,
+  "status": "completed",
+  "phase": "finished",
+  "total": 3,
+  "completed": 1,
+  "skipped": 1,
+  "failed": 1,
+  "error": null,
+  "items": [
+    {"fileId":"a","name":"研究.pdf","status":"completed","documentId":"UUID","error":null},
+    {"fileId":"b","name":"提案.pptx","status":"skipped","documentId":"UUID","error":null},
+    {"fileId":"c","name":"資料.pdf","status":"failed","documentId":null,"error":"取得できませんでした"}
+  ]
+}
+```
 
-DriveファイルIDの確認と資料登録は同じメタデータロック内で行い、同時ジョブでも資料IDを重複発行しない。同じファイルIDで既存資料が `pending` / `ready` ならスキップし、`failed` なら同じIDで取り込みを再試行できるようにする。ジョブの再実行でも取り込み済みPDFを重複登録しない。
+受付時に対象フォルダが許可ルート配下であることを確認し、ファイルの探索・ダウンロード・解析はバックグラウンドで実行する。探索中は `phase: scanning`、対象確定後は `importing` とし、対象件数はPDF・PPTXのみ数える。取り込み済み資料のスキップは `skipped`、対象外の拡張子・ショートカットは件数に含めない。対象が0件でも正常完了する。各ファイルの失敗は残りの処理を止めず、ジョブは部分失敗時も `completed` になる。探索失敗・探索件数超過など継続できない場合は `failed` とジョブの `error` を返す。
 
-DriveのPDFを登録した場合、`GET /api/documents/{documentId}/source` は取り込んだPDFを返す。Driveの所有者を著者、Driveの更新日時を発表年、フォルダ名を区分や役割として確定しない。フォルダの一部を取得できないときは分かる範囲だけ保持する。Driveからの取得方法とフォルダの扱いは[Google Driveのファイル属性](https://developers.google.com/workspace/drive/api/reference/rest/v3/files)と[ファイルのダウンロード](https://developers.google.com/workspace/drive/api/guides/manage-downloads)を参照する。
+上限は同時1ジョブ、資料1,000件、フォルダ1,000個、一覧10,000ページ、各50 MiB、ダウンロード本体合計1 GiB。探索の上限超過は登録開始前に失敗する。容量超過はファイルごとの失敗として報告する。`requestId` が同じ開始操作は同じジョブを返し、対象フォルダや子フォルダ指定が異なる場合は `409`。別のジョブが実行中の場合も `409`。
+
+DriveファイルIDで重複を防ぐ。登録済みの `ready` はスキップ、`pending` は既存の資料IDで解析完了を確認、`failed` は同じ資料IDで取得・解析を再試行する。失敗分を再試行する場合は同じフォルダで新しいジョブを開始する。Drive側の更新を検知して既存の `ready` を上書きする同期機能は含まない。
+
+進捗はJSONに保存し、API起動時に未完了ジョブを再開する。探索中の再起動は探索からやり直す。取得済みの各資料は既存の状態確認APIで確認でき、保存した元のPDF・PPTXは `/api/documents/{documentId}/source` で取得できる。フォルダ階層はサーバーが取得し、Driveの所有者を作成者として登録しない。ジョブのタイトルはファイル名から拡張子を除いた文字列とする。
+
+従来の個別API `POST /api/drive/documents`（`fileId`, `title`, `requestId` 必須、`authors` 任意）は互換性のため残すが、画面は一括取り込みを使う。個別APIにもDriveファイルIDによる重複排除を適用する。
+
+主なエラーは `400`（不正なID・形式・容量超過）、`403`（範囲外・権限不足）、`404`（対象なし）、`409`（再送内容の競合・別ジョブ実行中）、`422`（入力形式不正）、`503`（未設定・認証失敗・レート制限）、`502`（上流通信失敗）。受付前は通常の `{ "detail": ... }`、受付後はジョブまたは各ファイルの `error` に記録する。認証情報をブラウザに返さず、ルート外・ゴミ箱・Google Workspace形式・ショートカットを取り込まない。
 
 ## 資料登録（フェーズ1）
 
@@ -178,4 +205,4 @@ DriveのPDFを登録した場合、`GET /api/documents/{documentId}/source` は�
 
 元ファイルの参照先はページではなく資料に紐づける。`GET /api/documents/{documentId}/source` は登録時のPDFまたはPPTX全体を元のファイル名で返す。元PPTXが登録されていない資料について、PPTXを返すことは保証しない。ページ1枚を独立したPPTXとして抽出する機能は対象に含めない。
 
-削除、Drive連携の認証・エラー形式、意味検索、解析情報のAPIは、各機能を実装する前に詳細化する。検索結果や詳細応答にEmbeddingの生ベクトルやPPTXの内部XMLは含めない。
+削除、意味検索、解析情報のAPIは、各機能を実装する前に詳細化する。検索結果や詳細応答にEmbeddingの生ベクトルやPPTXの内部XMLは含めない。

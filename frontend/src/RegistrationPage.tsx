@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { ApiError, getDocumentStatus, registerDocument } from './libraryApi'
+import { DrivePicker } from './DrivePicker'
 import { Brand } from './Brand'
 
 const maxFileSize = 50 * 1024 * 1024
@@ -33,6 +34,7 @@ export function RegistrationPage({ onBack, onCompleteBack, onOpenDocument, onReg
   const inputRef = useRef<HTMLInputElement>(null)
   const taskRef = useRef<AbortController | null>(null)
   const requestIdRef = useRef<string | null>(null)
+  const [source, setSource] = useState<'drive' | 'local'>('drive')
   const [file, setFile] = useState<File | null>(null)
   const [values, setValues] = useState<FormValues>(emptyValues)
   const [phase, setPhase] = useState<Phase>('editing')
@@ -117,7 +119,7 @@ export function RegistrationPage({ onBack, onCompleteBack, onOpenDocument, onReg
         requestIdRef.current = details.requestId
         setUploadStarted(true)
         setPhase('uploading')
-        const accepted = await registerDocument(details, controller.signal)
+        const accepted = await registerDocument({ ...details, file: file! }, controller.signal)
         id = accepted.id
         setDocumentId(id)
       }
@@ -186,13 +188,17 @@ export function RegistrationPage({ onBack, onCompleteBack, onOpenDocument, onReg
         <dl><dt>資料</dt><dd>{values.title}</dd><dt>ファイル</dt><dd>{file?.name}</dd></dl>
         <div className="registration-actions"><button type="button" onClick={reset}>別の資料を登録</button><button type="button" className="registration-primary" onClick={() => documentId && onOpenDocument(documentId)}>資料を見る</button></div>
       </section> : <>
-        <section className="registration-section" aria-label="ファイル選択">
+        <div className="registration-actions">
+          <button type="button" aria-pressed={source === 'drive'} disabled={metadataLocked} onClick={() => { reset(); setSource('drive') }}>Google Driveから一括取り込み</button>
+          <button type="button" aria-pressed={source === 'local'} disabled={metadataLocked} onClick={() => { reset(); setSource('local') }}>手元のファイルから選択</button>
+        </div>
+        {source === 'drive' ? <DrivePicker disabled={metadataLocked} onRegistered={onRegistered} /> : <section className="registration-section" aria-label="ファイル選択">
           <div className={`registration-dropzone${dragging ? ' is-dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragging(true) }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }} onDrop={handleDrop}>
             <div><strong>{file ? file.name : 'PDFまたはPPTXを選択'}</strong><span>{file ? `${formatSize(file.size)} · ${file.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'PPTX'}` : 'ここにドロップすることもできます · 最大50 MB'}</span></div>
             <input ref={inputRef} type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" className="sr-only" tabIndex={-1} aria-hidden="true" disabled={metadataLocked} onChange={(event) => selectFile(event.target.files?.[0] ?? null)} />
             <button type="button" disabled={metadataLocked} onClick={() => inputRef.current?.click()}>{file ? '変更する' : 'ファイルを選ぶ'}</button>
           </div>
-        </section>
+        </section>}
 
         {error && <p className="registration-error" role="alert">{error}</p>}
 
@@ -206,7 +212,7 @@ export function RegistrationPage({ onBack, onCompleteBack, onOpenDocument, onReg
 
           {(busy || phase === 'failed' || phase === 'deferred') && <div className="registration-progress" role="status" aria-live="polite">
             {busy ? <img className="mascot mascot--progress" src="/slide-mascot.png" alt="" /> : <span className="registration-progress-mark" aria-hidden="true" />}
-            <div><strong>{phase === 'uploading' ? 'アップロード中' : phase === 'processing' ? '解析中' : phase === 'deferred' ? '解析を続けています' : '登録できませんでした'}</strong><span>{phase === 'uploading' ? 'ファイルを送信しています。' : phase === 'processing' ? 'スライドを処理しています。' : phase === 'deferred' ? '時間をおいて状態を再確認できます。' : documentId ? '資料の状態を再確認できます。' : '入力内容を確認して再試行できます。'}</span></div>
+            <div><strong>{phase === 'uploading' ? '取り込み中' : phase === 'processing' ? '解析中' : phase === 'deferred' ? '解析を続けています' : '登録できませんでした'}</strong><span>{phase === 'uploading' ? 'ファイルを取り込んでいます。' : phase === 'processing' ? 'スライドを処理しています。' : phase === 'deferred' ? '時間をおいて状態を再確認できます。' : documentId ? '資料の状態を再確認できます。' : '入力内容を確認して再試行できます。'}</span></div>
           </div>}
 
           <div className="registration-actions"><button type="button" disabled={busy} onClick={onBack}>キャンセル</button><button type="submit" className="registration-primary" disabled={busy}>{documentId && !busy ? '状態を再確認' : phase === 'failed' ? '再試行する' : '登録する'}</button></div>

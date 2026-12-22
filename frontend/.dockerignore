@@ -1,2 +1,10 @@
 node_modules
 dist
+.env
+.env.*
+**/secrets
+**/credentials*.json
+**/*service-account*.json
+**/*service_account*.json
+*.pem
+*.p12

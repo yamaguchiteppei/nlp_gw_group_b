@@ -4,6 +4,12 @@ services:
     volumes:
       - ./backend:/app
       - ./data:/data
+      - ./secrets:/run/secrets:ro
+    environment:
+      GOOGLE_DRIVE_FOLDER_ID: ${GOOGLE_DRIVE_FOLDER_ID:-1IZu3zbyd9QbgOW8YfG6Vz1HCRa5p1jzL}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/credentials.json
+      GOOGLE_DRIVE_AUTO_IMPORT: ${GOOGLE_DRIVE_AUTO_IMPORT:-true}
+      GOOGLE_DRIVE_IMPORT_INTERVAL_SECONDS: ${GOOGLE_DRIVE_IMPORT_INTERVAL_SECONDS:-300}
     expose:
       - "8000"
 
