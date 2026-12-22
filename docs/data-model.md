@@ -4,7 +4,7 @@
 
 | 単位 | 主な項目 | 説明 |
 | --- | --- | --- |
-| 資料 `Document` | `id`, `title`, `authors[]`, `fileName`, `format`, `folderPath[]`。追加予定: `category`, `presentationYear`, `origin` | 元ファイルと全ページに共通する情報 |
+| 資料 `Document` | `id`, `title`, `authors[]`, `fileName`, `format`, `folderPath[]`。Drive取り込みでは内部保存: `origin`。追加予定: `category`, `presentationYear` | 元ファイルと全ページに共通する情報 |
 | ページ `Page` | `id`, `documentId`, `pageNumber`, `heading`, `summary`, `tags[]`, `previewUrl`, `slideRoleCandidate`。確定値の登録・編集は追加予定: `slideRole` | 検索結果・詳細表示の単位。API応答では `document` に資料情報も含める |
 
 `Document.id` は登録したPDF/PPTXの資料全体のID、`Page.id` は1ページのIDとする。どちらもファイル名やページ番号から作らない安定した識別子とする。`Page.documentId` で資料全体に紐づけ、`pageNumber` はその資料内で1始まりとする。`format` は `pdf` または `pptx`。著者が不明なら空配列、見出し・概要が不明なら空文字列を使う。著者は資料に、内容を表すタグはページに付ける。ページの主な役割は追加予定の `slideRole` で扱う。著者フィルタは `authors[]` 内の名前との完全一致で資料に属するページを絞り込む。
@@ -23,7 +23,7 @@
 
 Embeddingは検索の内部処理に用い、生ベクトルは通常の検索・詳細APIで返さない。元ファイルは資料に紐づき、プレビューはページに紐づく。
 
-`folderPath` は `['論文読み会', '2025']` のように上位から並ぶ表示用の出典情報である。フォルダ名をページのタグへ自動変換しない。Drive由来の資料では各階層のフォルダIDも保持し、同名フォルダや名前に `/` を含むフォルダを区別して絞り込む。手入力の元フォルダは従来の名前による前方一致を使う。
+`folderPath` は `['論文読み会', '2025']` のように上位から並ぶ表示用の出典情報である。フォルダ名をページのタグへ自動変換しない。Drive由来の資料では各階層のフォルダIDも内部保存する。現行の検索は表示名による前方一致であり、同名フォルダや名前に `/` を含むフォルダを区別するID検索は今後実装する。手入力の元フォルダは従来の名前による前方一致を使う。
 
 初期の資料一覧は取得済みのページを `documentId` でまとめて構成する。資料詳細では `GET /api/documents/{documentId}/pages` で全ページを `pageNumber` 順に取得する。ページ数はそのAPIの `total` を使い、代表画像には既存ページのプレビューを参照する。
 
@@ -47,13 +47,15 @@ Embeddingは検索の内部処理に用い、生ベクトルは通常の検索�
 
 資料メタデータの正本は `Document` とする。現行の `pages.json` に含まれる `Page.document` は保存時点の写しなので、更新APIの追加時にページ応答と検索は最新の `Document` から資料情報を組み立てる。これにより、タイトル・著者などを訂正した後も各ページに古い値が残らない。
 
-## Drive由来の資料（追加予定・Issue #6）
+## Drive由来の資料（一括取り込み・実装済み）
 
-Drive上のPDFは取り込み時にライブラリの保存領域へコピーし、通常のPDFと同じページ画像・検索データを生成する。`format` は `pdf`、`GET /api/documents/{documentId}/source` が返すのも取り込んだPDFである。変換前のPPTXがDriveに存在するとしても、自動的に元PPTXと対応付けたり、PPTXをダウンロード可能と表示したりしない。
+Driveで選択したフォルダ配下のPDF・PPTXはライブラリへコピーし、既存の処理でページ画像・検索データを生成する。`format` と元ファイル取得APIは取り込んだファイルの形式に従う。別のPDFとPPTXを自動で対応付けない。
 
-資料には登録経路を表す `origin.kind`（`upload` / `google_drive`）を持たせる。Drive由来の場合の内部データ例は `{"kind":"google_drive","driveFileId":"...","driveModifiedTime":"...","driveFolders":[{"id":"...","name":"論文読み会"}]}` とする。既存の `folderPath[]` はフォルダ名の表示・検索に使い、DriveのIDは同名フォルダの識別と再取り込み判定に使う。階層の一部を取得できない場合は、分かる範囲だけ表示し、完全な階層を推測しない。Driveの参照リンクを示す場合も、その利用者にDrive側の閲覧権限があるとは限らない。
+Drive資料には内部メタデータとして `origin: {"kind":"google_drive","driveFileId":"...","driveVersion":"...","driveFolders":[{"id":"...","name":"研究室"}]}` を保存する。`driveFolders` は許可ルートから親フォルダまでを順に並べ、`folderPath[]` には同じ階層の名前を保存する。許可ルートまでの階層を確認できない資料は拒否する。出典の `origin` は現在のページ応答には含めない。従来の手動アップロードと既存資料は `origin` を持たない。
 
-初回は選んだフォルダ配下のPDFをジョブで取り込む。各ファイルのDriveファイルIDの確認と登録を一つのロック内で行い、同時ジョブでも同じファイルを重複登録しない。失敗したファイルは同じ資料IDで再試行できるようにする。ジョブには対象・完了・スキップ・失敗件数を記録する。自動同期と、Drive上で更新されたPDFの再取り込み・ページIDの扱いは別途設計する。Driveの更新時刻は発表年の代わりにしない。Driveの閲覧権限はライブラリ内のコピーに引き継がれないため、取り込み前に共有ライブラリの利用者全員へ見せてよい資料か確認する。[Google Driveのファイル属性](https://developers.google.com/workspace/drive/api/reference/rest/v3/files)と[共有権限](https://developers.google.com/workspace/drive/api/guides/manage-sharing)を参照する。
+ジョブ開始操作の再送は `requestId` で同じジョブを返す。DriveファイルIDの確認と資料登録は同じメタデータロック内で行い、既存資料が `pending` / `ready` なら重複を作らない。`failed` の資料は同じ資料IDで元ファイルを置き換えて再試行する。新規資料は起動時と定期的に取得し、既存資料の内容更新・削除の同期は未実装。Driveのバージョンは出典記録として保存し、自動同期の判定には使わない。
+
+Driveの所有者を作成者、更新日時を発表年と推測しない。取り込んだコピーにはDrive側のアクセス権が引き継がれない。一括取り込みジョブは `/data/drive-imports.json` に保存する。ジョブの `status` は `pending` / `running` / `completed` / `failed`、`phase` は `scanning` / `importing` / `finished`。各ファイルの状態は `pending` / `completed` / `skipped` / `failed` で、対応する資料IDと失敗理由を保持する。部分失敗があってもジョブは `completed` になり、件数とファイルごとの状態で確認する。探索中の障害など、継続できない場合はジョブ自体を `failed` にする。一括取り込みで保存した資料の `origin.driveImportId` に取込元ジョブIDを記録し、再起動直前に解析が完了したファイルも成功件数に復元する。
 
 ## PDF/PPTX登録情報
 
@@ -67,7 +69,7 @@ Drive上のPDFは取り込み時にライブラリの保存領域へコピーし
 
 ## 後から追加する情報
 
-- Driveの自動同期・更新検知と再取り込み履歴
+- Driveの既存資料の更新・削除同期、更新検知と再取り込み履歴
 - 抽出文字列を利用した高度な検索、図の種類・レイアウト・配色などの視覚的な特徴
 - 元資料の参照先、共有範囲、再利用条件
 - ページIDに紐づくEmbedding、使用モデルとバージョン、生成日時

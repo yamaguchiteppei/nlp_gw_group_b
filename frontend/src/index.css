@@ -483,3 +483,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
   .detail-backdrop, .detail-shell { animation: none; }
 }
+
+.drive-picker nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+.drive-picker ul { list-style: none; padding: 0; max-height: 22rem; overflow-y: auto; }
+.drive-picker li { margin: .5rem 0; }
+.drive-picker li button { width: 100%; text-align: left; overflow-wrap: anywhere; }

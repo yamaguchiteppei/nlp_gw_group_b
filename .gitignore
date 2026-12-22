@@ -22,3 +22,12 @@ build/
 __pycache__/
 .pytest_cache/
 .venv/
+/secrets/*
+!/secrets/.gitkeep
+
+# Service account credentials (keep keys out of source control)
+**/credentials*.json
+**/*service-account*.json
+**/*service_account*.json
+*.pem
+*.p12

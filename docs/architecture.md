@@ -24,15 +24,15 @@ flowchart LR
 - ページ一覧・詳細を返すAPIと、文字列・著者・タグ・元フォルダによる簡単な絞り込み
 - 一覧・詳細画面と、検索結果がない場合の表示
 
-Google Drive連携やEmbedding検索は後続段階で扱う。実ファイルを使う前に、配信先の到達範囲と元資料の共有条件を確認する。
+Google Driveのフォルダ配下のPDF・PPTXの一括取り込みに対応する。新規資料は起動時と定期的に自動取得する。既存資料の更新・削除同期やEmbedding検索は後続段階で扱う。実ファイルを使う前に、配信先の到達範囲と元資料の共有条件を確認する。
 
 ## ブラウザからのアクセスと更新系API
 
 初期運用は、到達を認められた研究室メンバー全員が資料を閲覧・登録・編集できる共有ライブラリとする。アプリ内の利用者アカウントや資料ごとの権限判定は設けず、配信先の到達範囲を運用で制限する。接続経路や内部ネットワークの手順は公開リポジトリに記載しない。異なる共有範囲の資料を扱う場合は、資料単位の権限設計を改めて行う。
 
-画面とAPIは同一オリジンで提供するため、現行構成にCORS許可設定は不要である。CORSは更新リクエストの安全性を保証しない。`POST /api/documents`、`PUT /api/pages/{pageId}/tags`、後続のメタデータ更新・Drive取り込みなどの状態変更APIでは、別サイトからのフォーム送信も含めて拒否できるCSRF対策を実装する。送信元Originの検証とカスタムヘッダーの要求を基本案とし、ブラウザ以外のAPIクライアントとSwagger UIの利用も確認する。GETでは状態を変更しない。[OWASPのCSRF対策ガイド](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)を参照する。
+画面とAPIは同一オリジンで提供するため、現行構成にCORS許可設定は不要である。CORSは更新リクエストの安全性を保証しない。`POST /api/documents`、`PUT /api/pages/{pageId}/tags`、後続のメタデータ更新・Drive取り込みなどの状態変更APIでは、別サイトからのフォーム送信も含めて拒否できるCSRF対策を実装する。現行コードにはCSRF対策は未実装である。送信元Originの検証とカスタムヘッダーの要求を基本案とし、ブラウザ以外のAPIクライアントとSwagger UIの利用も確認する。GETでは状態を変更しない。[OWASPのCSRF対策ガイド](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)を参照する。
 
-想定外のHostヘッダーを拒否し、アップロードは解析処理へ渡す前のリクエスト受信時にも容量を制限する。現在のファイルサイズ・ページ数・変換時間の上限に加え、連続登録時の保存容量と処理数を確認する。[OWASPのFastAPIセキュリティガイド](https://cheatsheetseries.owasp.org/cheatsheets/FastAPI_Security_Cheat_Sheet.html)を参照する。
+Host検証とリクエスト受信全体の容量制限は未実装である。今後、想定外のHostヘッダーを拒否し、アップロードは解析処理へ渡す前のリクエスト受信時にも容量を制限する。現在のファイルサイズ・ページ数・変換時間の上限に加え、連続登録時の保存容量と処理数を確認する。[OWASPのFastAPIセキュリティガイド](https://cheatsheetseries.owasp.org/cheatsheets/FastAPI_Security_Cheat_Sheet.html)を参照する。
 
 ## データ処理
 
@@ -40,10 +40,17 @@ PDF/PPTX本体とページのプレビューはファイル用の保存領域、
 
 開発環境ではホストの `data/` をAPIコンテナの `/data` にマウントする。手元の資料は `data/imports/` に置き、登録後の元ファイルは `/data/uploads/{documentId}.pdf` または `.pptx`、生成したプレビューは `/data/previews/{documentId}/{pageNumber}.png` に保存する。資料とページのメタデータは `/data/documents.json` と `/data/pages.json` に置き、APIにはホストの絶対パスを返さない。`data/` はGitで管理しない。
 
-Google Drive連携では選択したフォルダ配下のPDFをジョブで保存領域へ取り込み、既存のページ生成・検索処理を共用する。DriveのファイルIDとフォルダIDを出典として保持し、フォルダ名の階層を画面に表示する。手動のPDF/PPTX登録はDriveにない資料のために残す。資料区分・発表年は資料、スライドの役割とタグはページに保持する。Embeddingなどの検索用データはページIDに紐づく派生データとして追加する。
+Google Drive連携ではサーバーに設定したフォルダ配下を画面で閲覧し、選択したフォルダ内のPDF・PPTXをバックエンドのジョブでまとめてダウンロード・解析する。子フォルダも含めるかを選択できる。認証はGoogle公式 `google-auth` のサービスアカウント認証で行う。認証JSONは `GOOGLE_APPLICATION_CREDENTIALS` から読み、読み取り専用スコープのトークンをサーバー内だけで利用・更新する。DockerではGit管理対象外の `secrets/credentials.json` をAPIへ読み取り専用でマウントし、イメージにはコピーしない。ダウンロード後は既存のバックグラウンドページ生成・検索処理を共用する。許可ルートまでの親階層をサーバーで確認し、範囲外の資料を拒否する。一括取り込みは同時1ジョブ・ファイル単位の順次実行とし、`/data/drive-imports.json` に進捗を保存してAPI起動時に未完了ジョブを再開する。DriveファイルIDによる重複確認と登録は既存のメタデータロック内で行う。資料ごとのファイルロックで復旧処理との二重解析を防ぐ。探索エラーはジョブ全体、ダウンロード・解析エラーはファイル単位で表示する。件数・容量の上限は[README](../README.md)を参照する。DriveのファイルIDとフォルダIDを出典として保持し、フォルダ名の階層を画面に表示する。手動のPDF/PPTX登録はDriveにない資料のために残す。資料区分・発表年は資料、スライドの役割とタグはページに保持する。Embeddingなどの検索用データはページIDに紐づく派生データとして追加する。
 
 ## 配信構成
 
 Viteの `/api` プロキシは開発用である。本番ではフロントエンドをビルドした静的ファイルをNginxから配信し、同じオリジンの `/api` をバックエンドに中継する。バックエンドは開発用の自動リロードを無効にする。配信先と永続ストレージが決まる段階で、本番用のコンテナ設定を開発用Composeから分ける。
 
 APIのリクエスト・レスポンスは[API仕様](api.md)、共同開発の進め方と品質確認は[CONTRIBUTING](CONTRIBUTING.md)を参照する。
+
+
+## Driveの自動取り込み
+
+Composeでは自動取り込みを有効にし、起動時の未完了資料・ジョブの復旧後に指定ルートと全サブフォルダを探索する。ジョブ終了から既定300秒後に再実行し、新規ファイルを取得する。手動取り込みと同じジョブ予約・ファイルIDによる重複排除・資料別ロックを利用する。別ジョブ実行中は自動ジョブを作らない。APIプロセスを複数起動してもジョブ予約はメタデータロックで直列化する。
+
+`GOOGLE_DRIVE_AUTO_IMPORT=false` で停止でき、間隔は `GOOGLE_DRIVE_IMPORT_INTERVAL_SECONDS`（最短60秒）で設定する。認証に失敗してもAPIは起動を継続し、鍵の内容を出力せず次の間隔で再試行する。既存資料の更新・削除は同期しない。

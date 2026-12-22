@@ -2,3 +2,11 @@ __pycache__
 .pytest_cache
 .venv
 .uv-cache
+.env
+.env.*
+**/secrets
+**/credentials*.json
+**/*service-account*.json
+**/*service_account*.json
+*.pem
+*.p12

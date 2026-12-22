@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import fcntl
 import hashlib
 import json
@@ -28,6 +29,7 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.google_drive import DriveClient
 from app.importer import (
     ImportFailure,
     extract_cover_heading,
@@ -403,7 +405,20 @@ async def upload_document(
     folderPath: Annotated[list[str] | None, Form()] = None,
     requestId: Annotated[str | None, Form()] = None,
 ):
-    filename = safe_filename(file.filename or "")
+    content = await file.read(MAX_FILE_SIZE + 1)
+    await file.close()
+    return store_document(
+        background_tasks, content, file.filename or "", title,
+        authors, folderPath, requestId,
+    )
+
+
+def store_document(
+    background_tasks: BackgroundTasks, content: bytes, filename: str, title: str,
+    authors: list[str] | None, folderPath: list[str] | None,
+    requestId: str | None, origin: dict | None = None,
+):
+    filename = safe_filename(filename)
     suffix = Path(filename).suffix.lower()
 
     if suffix not in {".pdf", ".pptx"} or not title.strip():
@@ -411,9 +426,6 @@ async def upload_document(
             status_code=400,
             detail="A title and PDF/PPTX file are required",
         )
-
-    content = await file.read(MAX_FILE_SIZE + 1)
-    await file.close()
 
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail="File too large")
@@ -439,6 +451,7 @@ async def upload_document(
         "fileName": filename,
         "format": suffix.lstrip("."),
         "contentSha256": checksum,
+        **({"origin": origin} if origin else {}),
     }
     document_id = str(uuid.uuid4())
     saved_path = UPLOAD_DIR / f"{document_id}{suffix}"
@@ -457,6 +470,16 @@ async def upload_document(
                     )
                 return DocumentAccepted(id=existing["id"])
 
+        if origin and origin.get("kind") == "google_drive":
+            existing = next((doc for doc in documents.values() if
+                             doc.get("origin", {}).get("driveFileId")
+                             == origin["driveFileId"]), None)
+            if existing:
+                if existing["status"] in {"pending", "ready"}:
+                    return DocumentAccepted(id=existing["id"])
+                document_id = existing["id"]
+                saved_path = UPLOAD_DIR / f"{document_id}{suffix}"
+
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         saved_path.write_bytes(content)
         documents[document_id] = {
@@ -473,6 +496,37 @@ async def upload_document(
 
     background_tasks.add_task(process_document, document_id)
     return DocumentAccepted(id=document_id)
+
+
+class DriveImportRequest(BaseModel):
+    fileId: str
+    requestId: uuid.UUID
+    title: str = Field(min_length=1, max_length=200)
+    authors: list[str] = Field(default_factory=list)
+
+
+@router.get("/drive/files")
+def list_drive_files(folderId: str | None = None, pageToken: str | None = None):
+    return DriveClient().list_files(folderId, pageToken)
+
+
+@router.post("/drive/documents", status_code=202, response_model=DocumentAccepted)
+async def import_drive_document(
+    request: DriveImportRequest, background_tasks: BackgroundTasks,
+):
+    # Network I/O stays off the event loop; files never pass through the browser.
+    def download():
+        return DriveClient().download(request.fileId)
+
+    item, folders, content = await asyncio.to_thread(download)
+    return store_document(
+        background_tasks, content, item["name"], request.title, request.authors,
+        [folder["name"] for folder in folders], str(request.requestId),
+        origin={
+            "kind": "google_drive", "driveFileId": item["id"],
+            "driveVersion": item.get("version"), "driveFolders": folders,
+        },
+    )
 
 
 def set_document_result(
@@ -497,6 +551,16 @@ def set_document_result(
 
 
 def process_document(document_id: str) -> None:
+    # Recovery, individual imports and batch jobs may encounter the same file.
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with (DATA_DIR / f".document-{document_id}.lock").open("a+b") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        if read_documents().get(document_id, {}).get("status") == "ready":
+            return
+        _process_document(document_id)
+
+
+def _process_document(document_id: str) -> None:
     preview_dir = PREVIEW_DIR / document_id
     try:
         document = read_documents().get(document_id)
