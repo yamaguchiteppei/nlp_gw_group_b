@@ -243,3 +243,34 @@ def test_download_honors_remaining_batch_budget(monkeypatch):
         DriveClient.request(None, media=True, max_bytes=3)
     assert error.value.status_code == 400
     assert reads == [4]
+
+
+@pytest.mark.parametrize("size_mib", [51.7, 62.16, 105.28])
+def test_previously_oversized_drive_pptx_can_be_downloaded(
+    drive, monkeypatch, size_mib,
+):
+    item = {
+        "id": "pptx", "name": "source.pptx", "mimeType": "application/zip",
+        "parents": ["lab"], "size": str(int(size_mib * 1024 * 1024)),
+    }
+    monkeypatch.setattr(drive, "metadata", lambda _: item)
+    monkeypatch.setattr(drive, "ancestry", lambda _: [
+        {"id": "lab", "name": "研究室"}, item,
+    ])
+    monkeypatch.setattr(drive, "get", lambda *a, **kw: b"PK-test")
+    metadata, folders, content = drive.download("pptx")
+    assert metadata == item
+    assert folders == [{"id": "lab", "name": "研究室"}]
+    assert content == b"PK-test"
+
+
+def test_drive_file_limit_and_batch_budget_have_distinct_errors():
+    from app.limits import MAX_FILE_SIZE
+
+    with pytest.raises(HTTPException) as too_large:
+        google_drive.check_file_size(MAX_FILE_SIZE + 1, MAX_FILE_SIZE * 2)
+    assert "200 MiB" in too_large.value.detail
+    with pytest.raises(HTTPException) as budget_exceeded:
+        google_drive.check_file_size(10, 9)
+    assert "一括取り込みの残容量" in budget_exceeded.value.detail
+    google_drive.check_file_size(MAX_FILE_SIZE, MAX_FILE_SIZE)
