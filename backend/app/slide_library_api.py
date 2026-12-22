@@ -38,6 +38,7 @@ from app.importer import (
     extract_pages,
     run_command,
 )
+from app.limits import MAX_FILE_SIZE
 from app.role_inference import SlideRole, infer_slide_role
 
 router = APIRouter(prefix="/api", tags=["Slide Library"])
@@ -48,7 +49,6 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 PREVIEW_DIR = DATA_DIR / "previews"
 METADATA_FILE = DATA_DIR / "documents.json"
 PAGE_METADATA_FILE = DATA_DIR / "pages.json"
-MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MiB
 DOCUMENTS_LOCK = Lock()
 PAGES_LOCK = Lock()
 
@@ -428,7 +428,13 @@ def store_document(
         )
 
     if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(status_code=400, detail="File too large")
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"1ファイルの上限（{MAX_FILE_SIZE // (1024 * 1024)} MiB）"
+                "を超えています。"
+            ),
+        )
 
     # 簡易的なファイル署名検証
     if suffix == ".pdf" and not content.startswith(b"%PDF-"):

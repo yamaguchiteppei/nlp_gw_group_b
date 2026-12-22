@@ -3,7 +3,7 @@ import { ApiError, getDocumentStatus, registerDocument } from './libraryApi'
 import { DrivePicker } from './DrivePicker'
 import { Brand } from './Brand'
 
-const maxFileSize = 50 * 1024 * 1024
+const maxFileSize = 200 * 1024 * 1024
 type Phase = 'editing' | 'uploading' | 'processing' | 'deferred' | 'complete' | 'failed'
 type FormValues = { title: string; authors: string; folderPath: string }
 const emptyValues: FormValues = { title: '', authors: '', folderPath: '' }
@@ -67,7 +67,7 @@ export function RegistrationPage({ onBack, onCompleteBack, onOpenDocument, onReg
       return
     }
     if (next.size > maxFileSize) {
-      rejectFile('ファイルは50 MB以下にしてください。')
+      rejectFile('ファイルは200 MiB以下にしてください。')
       return
     }
     setFile(next)
@@ -152,7 +152,7 @@ export function RegistrationPage({ onBack, onCompleteBack, onOpenDocument, onReg
           requestIdRef.current = crypto.randomUUID()
         }
         setError(cause instanceof ApiError && cause.status === 400
-          ? 'ファイル形式・サイズ・タイトルを確認してください。'
+          ? cause.message || 'ファイル形式・サイズ・タイトルを確認してください。'
           : cause instanceof Error && cause.message && !(cause instanceof DOMException)
             ? cause.message : '通信に失敗しました。接続を確認して再試行してください。')
         setPhase('failed')
@@ -194,7 +194,7 @@ export function RegistrationPage({ onBack, onCompleteBack, onOpenDocument, onReg
         </div>
         {source === 'drive' ? <DrivePicker disabled={metadataLocked} onRegistered={onRegistered} /> : <section className="registration-section" aria-label="ファイル選択">
           <div className={`registration-dropzone${dragging ? ' is-dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragging(true) }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }} onDrop={handleDrop}>
-            <div><strong>{file ? file.name : 'PDFまたはPPTXを選択'}</strong><span>{file ? `${formatSize(file.size)} · ${file.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'PPTX'}` : 'ここにドロップすることもできます · 最大50 MB'}</span></div>
+            <div><strong>{file ? file.name : 'PDFまたはPPTXを選択'}</strong><span>{file ? `${formatSize(file.size)} · ${file.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'PPTX'}` : 'ここにドロップすることもできます · 最大200 MiB'}</span></div>
             <input ref={inputRef} type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" className="sr-only" tabIndex={-1} aria-hidden="true" disabled={metadataLocked} onChange={(event) => selectFile(event.target.files?.[0] ?? null)} />
             <button type="button" disabled={metadataLocked} onClick={() => inputRef.current?.click()}>{file ? '変更する' : 'ファイルを選ぶ'}</button>
           </div>

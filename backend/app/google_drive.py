@@ -16,8 +16,9 @@ from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as AuthRequest
 from google.oauth2 import service_account
 
+from app.limits import MAX_FILE_SIZE
+
 FOLDER = "application/vnd.google-apps.folder"
-MAX_FILE_SIZE = 50 * 1024 * 1024
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 CREDENTIALS_LOCK = Lock()
 
@@ -33,6 +34,17 @@ def validate_id(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", value):
         raise HTTPException(400, "Invalid Drive ID")
     return value
+
+
+def check_file_size(size: int, max_bytes: int) -> None:
+    if size <= min(MAX_FILE_SIZE, max_bytes):
+        return
+    detail = (
+        f"1ファイルの上限（{MAX_FILE_SIZE // (1024 * 1024)} MiB）を超えています。"
+        if max_bytes >= MAX_FILE_SIZE else
+        "一括取り込みの残容量を超えています。次の取り込みで再試行します。"
+    )
+    raise HTTPException(400, detail)
 
 
 class DriveClient:
@@ -65,8 +77,7 @@ class DriveClient:
                     min(MAX_FILE_SIZE, max_bytes) + 1 if media else 2 * 1024 * 1024
                 )
             if media:
-                if len(content) > min(MAX_FILE_SIZE, max_bytes):
-                    raise HTTPException(400, "ファイルが容量上限を超えています。")
+                check_file_size(len(content), max_bytes)
                 return content
             return json.loads(content)
         except HTTPError as exc:
@@ -150,8 +161,7 @@ class DriveClient:
         if (item["mimeType"].startswith("application/vnd.google-apps.")
                 or Path(item["name"]).suffix.lower() not in {".pdf", ".pptx"}):
             raise HTTPException(400, "PDFまたはPPTXを選択してください。")
-        if int(item.get("size", 0)) > min(MAX_FILE_SIZE, max_bytes):
-            raise HTTPException(400, "ファイルが容量上限を超えています。")
+        check_file_size(int(item.get("size", 0)), max_bytes)
         content = self.get(
             "/" + validate_id(file_id), {"alt": "media"},
             media=True, max_bytes=max_bytes,
